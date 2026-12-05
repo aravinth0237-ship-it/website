@@ -33,7 +33,7 @@ function parsePosterExtraction(rawText) {
       const rawTheaters = Array.isArray(parsed.theaters)
         ? parsed.theaters.join(', ')
         : String(parsed.theaters || '');
-      const theaters = extractTheaterNames(`${rawTheaters} ${text}`);
+      const theaters = extractTheaterNames(rawTheaters);
       if (title || theaters.length > 0) {
         return { title, theaters, rawText: text };
       }

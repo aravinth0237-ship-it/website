@@ -108,6 +108,172 @@ function inferTheaterFromPosterUrl(posterUrl) {
   return [];
 }
 
+/**
+ * Checks whether a URL points only to the generic karurcinemas.com homepage.
+ * @param {string} url
+ * @returns {boolean}
+ */
+function isGenericHomeUrl(url) {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return true;
+  try {
+    const parsed = new URL(trimmed, WEBSITE_URL);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    return host === 'karurcinemas.com' && parsed.pathname === '/' && !parsed.search && !parsed.hash;
+  } catch {
+    return trimmed.replace(/\/+$/, '') === WEBSITE_URL;
+  }
+}
+
+/**
+ * Resolves a raw href/URL against WEBSITE_URL, rejecting placeholders/non-HTTP schemes.
+ * Normalizes generic homepage URLs to WEBSITE_URL and returns '' when invalid.
+ * @param {string} rawHref
+ * @param {string} [baseUrl]
+ * @returns {string}
+ */
+function normalizeBookingUrl(rawHref, baseUrl = WEBSITE_URL) {
+  const trimmed = String(rawHref || '').trim();
+  if (!trimmed || trimmed.startsWith('#')) {
+    return '';
+  }
+  if (/^(javascript|mailto|tel|data):/i.test(trimmed)) {
+    return '';
+  }
+  try {
+    const parsed = new URL(trimmed, baseUrl);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return isGenericHomeUrl(parsed.href) ? WEBSITE_URL : parsed.href;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Picks the first specific HTTP(S) booking URL from candidates, falling back to WEBSITE_URL.
+ * @param {...string} candidates
+ * @returns {string}
+ */
+function resolvePreferredBookingUrl(...candidates) {
+  for (const candidate of candidates) {
+    const normalized = normalizeBookingUrl(candidate, WEBSITE_URL);
+    if (normalized && normalized !== WEBSITE_URL) {
+      return normalized;
+    }
+  }
+  return WEBSITE_URL;
+}
+
+/**
+ * Splits raw screen text (e.g. "Kalaiarangam 4K Dolby Atmos, Thinnappa Screen-2 RGB Laser Atmos")
+ * into clean individual screen segments.
+ * @param {string} screenText
+ * @returns {string[]}
+ */
+function splitScreenSegments(screenText) {
+  return String(screenText || '')
+    .split(/\s*[,;|&]+\s*|\s+\/\s+/)
+    .map((part) =>
+      part
+        .replace(/\s+/g, ' ')
+        .replace(/^\[?\s*Screen\s*:\s*/i, '')
+        .replace(/\]\s*$/i, '')
+        .trim()
+    )
+    .filter(Boolean);
+}
+
+function buildScreenLinkKey(theater, screen) {
+  const cleanTheater = String(theater || '').trim().toLowerCase();
+  const cleanScreen = String(screen || '').trim();
+  const screenNumMatch = cleanScreen.match(/\b(?:screen|audi)[\s_-]*(\d+)\b|\bs(\d+)\b/i);
+  const screenNum = screenNumMatch ? screenNumMatch[1] || screenNumMatch[2] : '';
+
+  if (cleanTheater) {
+    return screenNum ? `${cleanTheater}::screen-${screenNum}` : cleanTheater;
+  }
+  return cleanScreen ? normalizeMovieKey(cleanScreen) : '';
+}
+
+function upsertScreenLink(map, entry) {
+  const theater = String(entry.theater || '').trim();
+  const screen = String(entry.screen || theater || '').trim();
+  const bookingUrl = resolvePreferredBookingUrl(entry.bookingUrl, entry.link);
+  const key = buildScreenLinkKey(theater, screen);
+  if (!key) return;
+
+  const existing = map.get(key);
+  if (!existing) {
+    map.set(key, { theater: theater || screen, screen, bookingUrl });
+    return;
+  }
+
+  const nextUrl = resolvePreferredBookingUrl(existing.bookingUrl, bookingUrl);
+  const nextScreen = screen.length > existing.screen.length ? screen : existing.screen;
+  const nextTheater = existing.theater || theater || nextScreen;
+  map.set(key, { theater: nextTheater, screen: nextScreen, bookingUrl: nextUrl });
+}
+
+/**
+ * Produces normalized, deduplicated per-screen booking link entries:
+ * Array<{ theater: string, screen: string, bookingUrl: string }>
+ */
+function normalizeScreenLinks(
+  entries,
+  fallbackTheaters = [],
+  fallbackScreens = [],
+  fallbackBookingUrl = WEBSITE_URL
+) {
+  const fallbackUrl = resolvePreferredBookingUrl(fallbackBookingUrl);
+  const map = new Map();
+
+  if (Array.isArray(entries) && entries.length > 0) {
+    for (const raw of entries) {
+      if (!raw || typeof raw !== 'object') continue;
+      const rawScreen = String(raw.screen || '').trim();
+      const rawTheater = String(raw.theater || '').trim();
+      const matchedFromScreen = extractTheaterNames(rawScreen);
+      const matchedFromTheater = extractTheaterNames(rawTheater);
+      const theater = matchedFromTheater[0] || rawTheater || matchedFromScreen[0] || '';
+      const bookingUrl = resolvePreferredBookingUrl(raw.bookingUrl, raw.link, fallbackUrl);
+      upsertScreenLink(map, { theater, screen: rawScreen || theater, bookingUrl });
+    }
+  }
+
+  if (map.size === 0) {
+    const representedTheaters = new Set();
+    for (const rawScreen of fallbackScreens || []) {
+      for (const segment of splitScreenSegments(rawScreen)) {
+        const matched = extractTheaterNames(segment);
+        if (matched.length > 0) {
+          for (const theater of matched) {
+            representedTheaters.add(theater);
+            upsertScreenLink(map, { theater, screen: segment, bookingUrl: fallbackUrl });
+          }
+        } else {
+          const fallbackMatched = (fallbackTheaters || [])
+            .map((t) => extractTheaterNames(t)[0] || String(t || '').trim())
+            .filter(Boolean);
+          const theater = fallbackMatched.length === 1 ? fallbackMatched[0] : '';
+          if (theater) representedTheaters.add(theater);
+          upsertScreenLink(map, { theater, screen: segment, bookingUrl: fallbackUrl });
+        }
+      }
+    }
+
+    for (const rawTheater of fallbackTheaters || []) {
+      const canonical = extractTheaterNames(rawTheater)[0] || String(rawTheater || '').trim();
+      if (!canonical || representedTheaters.has(canonical)) continue;
+      representedTheaters.add(canonical);
+      upsertScreenLink(map, { theater: canonical, screen: String(rawTheater || canonical).trim(), bookingUrl: fallbackUrl });
+    }
+  }
+
+  return Array.from(map.values());
+}
+
 module.exports = {
   WEBSITE_URL,
   THEATERS,
@@ -124,4 +290,9 @@ module.exports = {
   normalizeMovieKey,
   extractTheaterNames,
   inferTheaterFromPosterUrl,
+  isGenericHomeUrl,
+  normalizeBookingUrl,
+  resolvePreferredBookingUrl,
+  splitScreenSegments,
+  normalizeScreenLinks,
 };

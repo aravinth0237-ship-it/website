@@ -5,7 +5,33 @@ const {
   RECENT_FLICKER_GRACE_MS,
   isAvengersDoomsday,
   normalizeMovieKey,
+  resolvePreferredBookingUrl,
+  normalizeScreenLinks,
 } = require('./config');
+
+/**
+ * Checks whether a temporary opening entry has passed its expiration timestamp.
+ * @param {object} opening
+ * @param {number} [nowMs]
+ * @returns {boolean}
+ */
+function isOpeningExpired(opening, nowMs = Date.now()) {
+  if (!opening || opening.expiresAt === undefined || opening.expiresAt === null) {
+    return false;
+  }
+  const expiresAtMs = Number(opening.expiresAt);
+  return Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs;
+}
+
+/**
+ * Filters out any openings whose `expiresAt` timestamp has elapsed.
+ * @param {Array} openings
+ * @param {number} [nowMs]
+ * @returns {Array}
+ */
+function pruneExpiredOpenings(openings, nowMs = Date.now()) {
+  return (openings || []).filter((item) => Boolean(item) && !isOpeningExpired(item, nowMs));
+}
 
 /**
  * Computes live dynamic New Updates status on an opening entry against `nowMs`.
@@ -14,9 +40,24 @@ const {
  */
 function refreshOpeningFlags(opening, nowMs = Date.now()) {
   const newUntilMs = opening.newUntil ? Date.parse(opening.newUntil) : NaN;
-  const activeNew = Boolean(opening.newUntil && Number.isFinite(newUntilMs) && newUntilMs > nowMs);
+  const expiresAtMs =
+    opening.expiresAt !== undefined && opening.expiresAt !== null ? Number(opening.expiresAt) : NaN;
+  const activeNew =
+    opening.newUntil && Number.isFinite(newUntilMs)
+      ? newUntilMs > nowMs
+      : Boolean(opening.isTest && opening.isNew && Number.isFinite(expiresAtMs) && expiresAtMs > nowMs);
+  const bookingUrl = resolvePreferredBookingUrl(opening.bookingUrl, opening.link);
+  const screenLinks = normalizeScreenLinks(
+    opening.screenLinks,
+    opening.theaters,
+    opening.screens,
+    bookingUrl
+  );
   return {
     ...opening,
+    bookingUrl,
+    link: bookingUrl,
+    screenLinks,
     isDoomsday: isAvengersDoomsday(opening.title),
     isNew: activeNew,
     newTheaters: activeNew && Array.isArray(opening.newTheaters) ? opening.newTheaters : [],
@@ -54,12 +95,18 @@ function sortOpenings(openings) {
  */
 function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
   const nowIso = new Date(nowMs).toISOString();
+  const prevOpenings = pruneExpiredOpenings(prevState.openings || [], nowMs);
+  const activeTestOpenings = prevOpenings
+    .filter((item) => Boolean(item.isTest))
+    .map((item) => refreshOpeningFlags(item, nowMs));
+  const nonTestOpenings = prevOpenings.filter((item) => !item.isTest);
+
   const isBaseline =
     prevState.lastChecked === null &&
-    (!Array.isArray(prevState.openings) || prevState.openings.length === 0) &&
+    nonTestOpenings.length === 0 &&
     (!Array.isArray(prevState.lastWebsiteMovies) || prevState.lastWebsiteMovies.length === 0);
 
-  const refreshedExisting = (prevState.openings || []).map((item) =>
+  const refreshedExisting = nonTestOpenings.map((item) =>
     refreshOpeningFlags(item, nowMs)
   );
 
@@ -68,7 +115,7 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
     return {
       state: {
         lastChecked: nowIso,
-        openings: sortOpenings(refreshedExisting),
+        openings: sortOpenings([...activeTestOpenings, ...refreshedExisting]),
         lastWebsiteMovies: prevState.lastWebsiteMovies || [],
       },
       newNotifications: [],
@@ -80,27 +127,38 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
 
   // Initial baseline scan: record live movies without New Updates flags or notifications.
   if (isBaseline) {
-    const baselineOpenings = scannedMovies.map((movie) => ({
-      id: movie.id || normalizeMovieKey(movie.title),
-      title: movie.title,
-      theaters: [...(movie.theaters || [])],
-      screens: [...(movie.screens || [])],
-      poster: movie.poster || '',
-      link: WEBSITE_URL,
-      detectedAt: nowIso,
-      lastSeenAt: nowIso,
-      isLive: true,
-      isNew: false,
-      newUntil: null,
-      newTheaters: [],
-      isDoomsday: isAvengersDoomsday(movie.title),
-      notifiedTheaters: [...(movie.theaters || [])],
-    }));
+    const baselineOpenings = scannedMovies.map((movie) => {
+      const bookingUrl = resolvePreferredBookingUrl(movie.bookingUrl, movie.link);
+      const screenLinks = normalizeScreenLinks(
+        movie.screenLinks,
+        movie.theaters,
+        movie.screens,
+        bookingUrl
+      );
+      return {
+        id: movie.id || normalizeMovieKey(movie.title),
+        title: movie.title,
+        theaters: [...(movie.theaters || [])],
+        screens: [...(movie.screens || [])],
+        screenLinks,
+        poster: movie.poster || '',
+        bookingUrl,
+        link: bookingUrl,
+        detectedAt: nowIso,
+        lastSeenAt: nowIso,
+        isLive: true,
+        isNew: false,
+        newUntil: null,
+        newTheaters: [],
+        isDoomsday: isAvengersDoomsday(movie.title),
+        notifiedTheaters: [...(movie.theaters || [])],
+      };
+    });
 
     return {
       state: {
         lastChecked: nowIso,
-        openings: sortOpenings(baselineOpenings),
+        openings: sortOpenings([...activeTestOpenings, ...baselineOpenings]),
         lastWebsiteMovies: scannedMovies,
       },
       newNotifications: [],
@@ -140,13 +198,22 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
     const existing = openingMap.get(key);
 
     if (!existing) {
+      const bookingUrl = resolvePreferredBookingUrl(movie.bookingUrl, movie.link);
+      const screenLinks = normalizeScreenLinks(
+        movie.screenLinks,
+        currentTheaters,
+        currentScreens,
+        bookingUrl
+      );
       const entry = {
         id: key,
         title: movie.title,
         theaters: [...currentTheaters],
         screens: [...currentScreens],
+        screenLinks,
         poster: movie.poster || '',
-        link: WEBSITE_URL,
+        bookingUrl,
+        link: bookingUrl,
         detectedAt: nowIso,
         lastSeenAt: nowIso,
         isLive: true,
@@ -180,28 +247,34 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
       ? [...currentTheaters]
       : currentTheaters.filter((t) => !knownTheaters.has(t));
 
-    // Merge current theaters and screens cleanly.
-    const mergedTheaters = [...existing.theaters];
-    for (const theater of currentTheaters) {
-      if (!mergedTheaters.includes(theater)) {
-        mergedTheaters.push(theater);
-      }
-    }
+    // Replace theaters, screens, and screenLinks with the exact live website listings
+    // so movies that move screens never accumulate stale historical theaters.
+    const nextBookingUrl = resolvePreferredBookingUrl(
+      movie.bookingUrl,
+      movie.link,
+      existing.bookingUrl,
+      existing.link
+    );
+    const nextScreenLinks = normalizeScreenLinks(
+      movie.screenLinks,
+      currentTheaters,
+      currentScreens,
+      nextBookingUrl
+    );
 
-    const mergedScreens = [...existing.screens];
-    for (const screen of currentScreens) {
-      if (!mergedScreens.includes(screen)) {
-        mergedScreens.push(screen);
-      }
-    }
-
-    existing.theaters = mergedTheaters;
-    existing.screens = mergedScreens;
+    if (movie.title) existing.title = movie.title;
+    existing.theaters = [...currentTheaters];
+    existing.screens = [...currentScreens];
+    existing.screenLinks = nextScreenLinks;
     if (movie.poster) existing.poster = movie.poster;
-    existing.link = WEBSITE_URL;
+    existing.bookingUrl = nextBookingUrl;
+    existing.link = nextBookingUrl;
     existing.lastSeenAt = nowIso;
     existing.isLive = true;
     existing.isDoomsday = doomsday;
+
+    const currentTheaterSet = new Set(currentTheaters);
+    existing.newTheaters = existing.newTheaters.filter((t) => currentTheaterSet.has(t));
 
     if (addedTheaters.length > 0) {
       const mergedNewTheaters = [...existing.newTheaters];
@@ -229,7 +302,7 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
   return {
     state: {
       lastChecked: nowIso,
-      openings: sortOpenings(Array.from(openingMap.values())),
+      openings: sortOpenings([...activeTestOpenings, ...Array.from(openingMap.values())]),
       lastWebsiteMovies: scannedMovies,
     },
     newNotifications,
@@ -238,6 +311,8 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
 }
 
 module.exports = {
+  isOpeningExpired,
+  pruneExpiredOpenings,
   refreshOpeningFlags,
   getNewDurationMs,
   sortOpenings,

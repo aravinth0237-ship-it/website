@@ -1,6 +1,249 @@
 {
-  "lastChecked": "2026-11-27T06:09:32.500Z",
+  "lastChecked": "2026-12-05T03:53:11.921Z",
   "openings": [
+    {
+      "id": "appa-kutty",
+      "title": "Appa Kutty",
+      "theaters": [
+        "PonAmutha"
+      ],
+      "screens": [
+        "PonAmutha Dolby Atmos"
+      ],
+      "poster": "https://www.amuthatheatres.com/uploads/movie/MOV5568038171/t3_47086202612021545.jpg",
+      "link": "https://www.karurcinemas.com/movies/czozOiJBS1QiOw%3D%3D",
+      "detectedAt": "2026-12-05T03:51:12.470Z",
+      "lastSeenAt": "2026-12-05T03:53:11.921Z",
+      "isLive": true,
+      "isNew": true,
+      "newUntil": "2026-12-07T03:51:12.470Z",
+      "newTheaters": [
+        "PonAmutha"
+      ],
+      "isDoomsday": false,
+      "notifiedTheaters": [
+        "Thinnappa",
+        "PonAmutha"
+      ],
+      "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJBS1QiOw%3D%3D",
+      "screenLinks": [
+        {
+          "theater": "PonAmutha",
+          "screen": "PonAmutha Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJBS1QiOw%3D%3D"
+        }
+      ]
+    },
+    {
+      "id": "ramayana",
+      "title": "Ramayana",
+      "theaters": [
+        "PonAmutha"
+      ],
+      "screens": [
+        "PonAmutha Dolby Atmos"
+      ],
+      "poster": "https://www.amuthatheatres.com/uploads/movie/MOV7741532993/t3_37593202612021528.jpg",
+      "link": "https://www.karurcinemas.com/movies/czo1OiJSQVlBTSI7",
+      "detectedAt": "2026-12-05T03:51:12.470Z",
+      "lastSeenAt": "2026-12-05T03:53:11.921Z",
+      "isLive": true,
+      "isNew": true,
+      "newUntil": "2026-12-07T03:51:12.470Z",
+      "newTheaters": [
+        "PonAmutha"
+      ],
+      "isDoomsday": false,
+      "notifiedTheaters": [
+        "Thinnappa",
+        "Amutha",
+        "PonAmutha"
+      ],
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo1OiJSQVlBTSI7",
+      "screenLinks": [
+        {
+          "theater": "PonAmutha",
+          "screen": "PonAmutha Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo1OiJSQVlBTSI7"
+        }
+      ]
+    },
+    {
+      "id": "train",
+      "title": "Train",
+      "theaters": [
+        "Thinnappa",
+        "Kalaiarangam"
+      ],
+      "screens": [
+        "Kalaiarangam 4K Dolby Atmos",
+        "Thinnappa Screen-2 RGB Laser Atmos"
+      ],
+      "screenLinks": [
+        {
+          "theater": "Kalaiarangam",
+          "screen": "Kalaiarangam 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D"
+        },
+        {
+          "theater": "Thinnappa",
+          "screen": "Thinnappa Screen-2 RGB Laser Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D"
+        }
+      ],
+      "poster": "https://s2.thinnappatheatre.com/uploads/movie/MOV4964619142/t3_94368202612010942.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D",
+      "link": "https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D",
+      "detectedAt": "2026-12-05T03:51:12.470Z",
+      "lastSeenAt": "2026-12-05T03:53:11.921Z",
+      "isLive": true,
+      "isNew": true,
+      "newUntil": "2026-12-07T03:51:12.470Z",
+      "newTheaters": [
+        "Thinnappa",
+        "Kalaiarangam"
+      ],
+      "isDoomsday": false,
+      "notifiedTheaters": [
+        "Thinnappa",
+        "Kalaiarangam"
+      ]
+    },
+    {
+      "id": "makkal-kaavalan",
+      "title": "Makkal Kaavalan",
+      "theaters": [
+        "Thinnappa"
+      ],
+      "screens": [
+        "Thinnappa Screen-1 4K Dolby Atmos"
+      ],
+      "screenLinks": [
+        {
+          "theater": "Thinnappa",
+          "screen": "Thinnappa Screen-1 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJNS1ZOIjs%3D"
+        }
+      ],
+      "poster": "https://www.thinnappatheatre.com/uploads/movie/MOV7808022207/t3_39561202612011025.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJNS1ZOIjs%3D",
+      "link": "https://www.karurcinemas.com/movies/czo0OiJNS1ZOIjs%3D",
+      "detectedAt": "2026-12-05T03:51:12.470Z",
+      "lastSeenAt": "2026-12-05T03:53:11.921Z",
+      "isLive": true,
+      "isNew": true,
+      "newUntil": "2026-12-07T03:51:12.470Z",
+      "newTheaters": [
+        "Thinnappa"
+      ],
+      "isDoomsday": false,
+      "notifiedTheaters": [
+        "Thinnappa"
+      ]
+    },
+    {
+      "id": "hello-kadhal",
+      "title": "Hello Kadhal",
+      "theaters": [
+        "Amutha",
+        "Ajantha"
+      ],
+      "screens": [
+        "Amutha 4K Dolby Atmos",
+        "Ajantha 4K Dolby Atmos"
+      ],
+      "screenLinks": [
+        {
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJIS0FMIjs%3D"
+        },
+        {
+          "theater": "Ajantha",
+          "screen": "Ajantha 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJIS0FKIjs%3D"
+        }
+      ],
+      "poster": "https://www.amuthatheatres.com/uploads/movie/MOV5630114361/t3_96003202612011056.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJIS0FMIjs%3D",
+      "link": "https://www.karurcinemas.com/movies/czo0OiJIS0FMIjs%3D",
+      "detectedAt": "2026-12-05T03:51:12.470Z",
+      "lastSeenAt": "2026-12-05T03:53:11.921Z",
+      "isLive": true,
+      "isNew": true,
+      "newUntil": "2026-12-07T03:51:12.470Z",
+      "newTheaters": [
+        "Amutha",
+        "Ajantha"
+      ],
+      "isDoomsday": false,
+      "notifiedTheaters": [
+        "Amutha",
+        "Ajantha"
+      ]
+    },
+    {
+      "id": "vrushakarma",
+      "title": "Vrushakarma",
+      "theaters": [
+        "Ellora"
+      ],
+      "screens": [
+        "Ellora 4K Dolby Atmos"
+      ],
+      "screenLinks": [
+        {
+          "theater": "Ellora",
+          "screen": "Ellora 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJWUlVFIjs%3D"
+        }
+      ],
+      "poster": "https://www.elloracinema.com/uploads/movie/MOV7919270460/t3_86366202612010901.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJWUlVFIjs%3D",
+      "link": "https://www.karurcinemas.com/movies/czo0OiJWUlVFIjs%3D",
+      "detectedAt": "2026-12-05T03:51:12.470Z",
+      "lastSeenAt": "2026-12-05T03:53:11.921Z",
+      "isLive": true,
+      "isNew": true,
+      "newUntil": "2026-12-07T03:51:12.470Z",
+      "newTheaters": [
+        "Ellora"
+      ],
+      "isDoomsday": false,
+      "notifiedTheaters": [
+        "Ellora"
+      ]
+    },
+    {
+      "id": "aakasamlo-oka-tara",
+      "title": "Aakasamlo Oka Tara",
+      "theaters": [
+        "Kavithalaya"
+      ],
+      "screens": [
+        "Kavithalaya"
+      ],
+      "poster": "https://www.kavithalaya.in/uploads/movie/MOV4534958463/t3_10284202611181626.jpg",
+      "link": "https://www.karurcinemas.com/movies/czozOiJBT1QiOw%3D%3D",
+      "detectedAt": "2026-11-27T06:09:32.500Z",
+      "lastSeenAt": "2026-12-05T03:53:11.921Z",
+      "isLive": true,
+      "isNew": false,
+      "newUntil": null,
+      "newTheaters": [],
+      "isDoomsday": false,
+      "notifiedTheaters": [
+        "Kavithalaya"
+      ],
+      "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJBT1QiOw%3D%3D",
+      "screenLinks": [
+        {
+          "theater": "Kavithalaya",
+          "screen": "Kavithalaya",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJBT1QiOw%3D%3D"
+        }
+      ]
+    },
     {
       "id": "delivery-boy",
       "title": "Delivery Boy",
@@ -11,16 +254,24 @@
         "Ellora 4K Dolby Atmos"
       ],
       "poster": "https://www.elloracinema.com/uploads/movie/MOV8204711479/t3_08772202611260929.jpg",
-      "link": "https://karurcinemas.com",
+      "link": "https://www.karurcinemas.com/movies/czo0OiJEVkJZIjs%3D",
       "detectedAt": "2026-11-27T06:09:32.500Z",
-      "lastSeenAt": "2026-11-27T06:09:32.500Z",
-      "isLive": true,
+      "lastSeenAt": "2026-11-27T08:03:38.298Z",
+      "isLive": false,
       "isNew": false,
       "newUntil": null,
       "newTheaters": [],
       "isDoomsday": false,
       "notifiedTheaters": [
         "Ellora"
+      ],
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJEVkJZIjs%3D",
+      "screenLinks": [
+        {
+          "theater": "Ellora",
+          "screen": "Ellora 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJEVkJZIjs%3D"
+        }
       ]
     },
     {
@@ -33,16 +284,24 @@
         "PonAmutha Dolby Atmos"
       ],
       "poster": "https://www.amuthatheatres.com/uploads/movie/MOV9264293417/t3_57672202611260859.jpg",
-      "link": "https://karurcinemas.com",
+      "link": "https://www.karurcinemas.com/movies/czozOiJOUk0iOw%3D%3D",
       "detectedAt": "2026-11-27T06:09:32.500Z",
-      "lastSeenAt": "2026-11-27T06:09:32.500Z",
-      "isLive": true,
+      "lastSeenAt": "2026-11-27T08:03:38.298Z",
+      "isLive": false,
       "isNew": false,
       "newUntil": null,
       "newTheaters": [],
       "isDoomsday": false,
       "notifiedTheaters": [
         "PonAmutha"
+      ],
+      "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJOUk0iOw%3D%3D",
+      "screenLinks": [
+        {
+          "theater": "PonAmutha",
+          "screen": "PonAmutha Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJOUk0iOw%3D%3D"
+        }
       ]
     },
     {
@@ -55,16 +314,24 @@
         "Kavithalaya"
       ],
       "poster": "https://www.kavithalaya.in/uploads/movie/MOV1804537385/t3_13436202611260950.jpg",
-      "link": "https://karurcinemas.com",
+      "link": "https://www.karurcinemas.com/movies/czo0OiJTR05MIjs%3D",
       "detectedAt": "2026-11-27T06:09:32.500Z",
-      "lastSeenAt": "2026-11-27T06:09:32.500Z",
-      "isLive": true,
+      "lastSeenAt": "2026-11-27T08:03:38.298Z",
+      "isLive": false,
       "isNew": false,
       "newUntil": null,
       "newTheaters": [],
       "isDoomsday": false,
       "notifiedTheaters": [
         "Kavithalaya"
+      ],
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJTR05MIjs%3D",
+      "screenLinks": [
+        {
+          "theater": "Kavithalaya",
+          "screen": "Kavithalaya",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJTR05MIjs%3D"
+        }
       ]
     },
     {
@@ -79,10 +346,10 @@
         "Thinnappa Screen-1 4K Dolby Atmos"
       ],
       "poster": "https://www.ajanthacinema.com/uploads/movie/MOV7125501599/t3_85241202611181020.jpg",
-      "link": "https://karurcinemas.com",
+      "link": "https://www.karurcinemas.com/movies/czo0OiJPTUFKIjs%3D",
       "detectedAt": "2026-11-27T06:09:32.500Z",
-      "lastSeenAt": "2026-11-27T06:09:32.500Z",
-      "isLive": true,
+      "lastSeenAt": "2026-11-27T08:03:38.298Z",
+      "isLive": false,
       "isNew": false,
       "newUntil": null,
       "newTheaters": [],
@@ -90,74 +357,19 @@
       "notifiedTheaters": [
         "Ajantha",
         "Thinnappa"
-      ]
-    },
-    {
-      "id": "appa-kutty",
-      "title": "Appa Kutty",
-      "theaters": [
-        "Thinnappa"
       ],
-      "screens": [
-        "Thinnappa Screen-2 RGB Laser Atmos"
-      ],
-      "poster": "https://s2.thinnappatheatre.com/uploads/movie/MOV8955977382/t3_08318202611170521.jpg",
-      "link": "https://karurcinemas.com",
-      "detectedAt": "2026-11-27T06:09:32.500Z",
-      "lastSeenAt": "2026-11-27T06:09:32.500Z",
-      "isLive": true,
-      "isNew": false,
-      "newUntil": null,
-      "newTheaters": [],
-      "isDoomsday": false,
-      "notifiedTheaters": [
-        "Thinnappa"
-      ]
-    },
-    {
-      "id": "aakasamlo-oka-tara",
-      "title": "Aakasamlo Oka Tara",
-      "theaters": [
-        "Kavithalaya"
-      ],
-      "screens": [
-        "Kavithalaya"
-      ],
-      "poster": "https://www.kavithalaya.in/uploads/movie/MOV4534958463/t3_10284202611181626.jpg",
-      "link": "https://karurcinemas.com",
-      "detectedAt": "2026-11-27T06:09:32.500Z",
-      "lastSeenAt": "2026-11-27T06:09:32.500Z",
-      "isLive": true,
-      "isNew": false,
-      "newUntil": null,
-      "newTheaters": [],
-      "isDoomsday": false,
-      "notifiedTheaters": [
-        "Kavithalaya"
-      ]
-    },
-    {
-      "id": "ramayana",
-      "title": "Ramayana",
-      "theaters": [
-        "Thinnappa",
-        "Amutha"
-      ],
-      "screens": [
-        "Amutha 4K Dolby Atmos, Thinnappa Screen-2 RGB Laser Atmos"
-      ],
-      "poster": "https://s2.thinnappatheatre.com/uploads/movie/MOV7489239183/t3_95687202611170500.jpg",
-      "link": "https://karurcinemas.com",
-      "detectedAt": "2026-11-27T06:09:32.500Z",
-      "lastSeenAt": "2026-11-27T06:09:32.500Z",
-      "isLive": true,
-      "isNew": false,
-      "newUntil": null,
-      "newTheaters": [],
-      "isDoomsday": false,
-      "notifiedTheaters": [
-        "Thinnappa",
-        "Amutha"
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJPTUFKIjs%3D",
+      "screenLinks": [
+        {
+          "theater": "Ajantha",
+          "screen": "Ajantha 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJPTUFKIjs%3D"
+        },
+        {
+          "theater": "Thinnappa",
+          "screen": "Thinnappa Screen-1 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJPTUFKIjs%3D"
+        }
       ]
     },
     {
@@ -170,81 +382,141 @@
         "Kalaiarangam 4K Dolby Atmos"
       ],
       "poster": "https://www.kcineplex.in/uploads/movie/MOV2149160447/t3_51964202610310846.jpg",
-      "link": "https://karurcinemas.com",
+      "link": "https://www.karurcinemas.com/movies/czo1OiJTQ05LQSI7",
       "detectedAt": "2026-11-27T06:09:32.500Z",
-      "lastSeenAt": "2026-11-27T06:09:32.500Z",
-      "isLive": true,
+      "lastSeenAt": "2026-11-27T08:03:38.298Z",
+      "isLive": false,
       "isNew": false,
       "newUntil": null,
       "newTheaters": [],
       "isDoomsday": false,
       "notifiedTheaters": [
         "Kalaiarangam"
+      ],
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo1OiJTQ05LQSI7",
+      "screenLinks": [
+        {
+          "theater": "Kalaiarangam",
+          "screen": "Kalaiarangam 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo1OiJTQ05LQSI7"
+        }
       ]
     }
   ],
   "lastWebsiteMovies": [
     {
-      "id": "delivery-boy",
-      "title": "Delivery Boy",
+      "id": "train",
+      "title": "Train",
+      "theaters": [
+        "Thinnappa",
+        "Kalaiarangam"
+      ],
+      "screens": [
+        "Kalaiarangam 4K Dolby Atmos",
+        "Thinnappa Screen-2 RGB Laser Atmos"
+      ],
+      "screenLinks": [
+        {
+          "theater": "Kalaiarangam",
+          "screen": "Kalaiarangam 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D"
+        },
+        {
+          "theater": "Thinnappa",
+          "screen": "Thinnappa Screen-2 RGB Laser Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D"
+        }
+      ],
+      "poster": "https://s2.thinnappatheatre.com/uploads/movie/MOV4964619142/t3_94368202612010942.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D",
+      "link": "https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D"
+    },
+    {
+      "id": "makkal-kaavalan",
+      "title": "Makkal Kaavalan",
+      "theaters": [
+        "Thinnappa"
+      ],
+      "screens": [
+        "Thinnappa Screen-1 4K Dolby Atmos"
+      ],
+      "screenLinks": [
+        {
+          "theater": "Thinnappa",
+          "screen": "Thinnappa Screen-1 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJNS1ZOIjs%3D"
+        }
+      ],
+      "poster": "https://www.thinnappatheatre.com/uploads/movie/MOV7808022207/t3_39561202612011025.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJNS1ZOIjs%3D",
+      "link": "https://www.karurcinemas.com/movies/czo0OiJNS1ZOIjs%3D"
+    },
+    {
+      "id": "hello-kadhal",
+      "title": "Hello Kadhal",
+      "theaters": [
+        "Amutha",
+        "Ajantha"
+      ],
+      "screens": [
+        "Amutha 4K Dolby Atmos",
+        "Ajantha 4K Dolby Atmos"
+      ],
+      "screenLinks": [
+        {
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJIS0FMIjs%3D"
+        },
+        {
+          "theater": "Ajantha",
+          "screen": "Ajantha 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJIS0FKIjs%3D"
+        }
+      ],
+      "poster": "https://www.amuthatheatres.com/uploads/movie/MOV5630114361/t3_96003202612011056.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJIS0FMIjs%3D",
+      "link": "https://www.karurcinemas.com/movies/czo0OiJIS0FMIjs%3D"
+    },
+    {
+      "id": "vrushakarma",
+      "title": "Vrushakarma",
       "theaters": [
         "Ellora"
       ],
       "screens": [
         "Ellora 4K Dolby Atmos"
       ],
-      "poster": "https://www.elloracinema.com/uploads/movie/MOV8204711479/t3_08772202611260929.jpg",
-      "link": "https://karurcinemas.com"
+      "screenLinks": [
+        {
+          "theater": "Ellora",
+          "screen": "Ellora 4K Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJWUlVFIjs%3D"
+        }
+      ],
+      "poster": "https://www.elloracinema.com/uploads/movie/MOV7919270460/t3_86366202612010901.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo0OiJWUlVFIjs%3D",
+      "link": "https://www.karurcinemas.com/movies/czo0OiJWUlVFIjs%3D"
     },
     {
-      "id": "niram",
-      "title": "Niram",
+      "id": "appa-kutty",
+      "title": "Appa Kutty",
       "theaters": [
         "PonAmutha"
       ],
       "screens": [
         "PonAmutha Dolby Atmos"
       ],
-      "poster": "https://www.amuthatheatres.com/uploads/movie/MOV9264293417/t3_57672202611260859.jpg",
-      "link": "https://karurcinemas.com"
-    },
-    {
-      "id": "signal",
-      "title": "Signal",
-      "theaters": [
-        "Kavithalaya"
+      "screenLinks": [
+        {
+          "theater": "PonAmutha",
+          "screen": "PonAmutha Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJBS1QiOw%3D%3D"
+        }
       ],
-      "screens": [
-        "Kavithalaya"
-      ],
-      "poster": "https://www.kavithalaya.in/uploads/movie/MOV1804537385/t3_13436202611260950.jpg",
-      "link": "https://karurcinemas.com"
-    },
-    {
-      "id": "o-m",
-      "title": "O.M",
-      "theaters": [
-        "Ajantha",
-        "Thinnappa"
-      ],
-      "screens": [
-        "Ajantha 4K Dolby Atmos",
-        "Thinnappa Screen-1 4K Dolby Atmos"
-      ],
-      "poster": "https://www.ajanthacinema.com/uploads/movie/MOV7125501599/t3_85241202611181020.jpg",
-      "link": "https://karurcinemas.com"
-    },
-    {
-      "id": "appa-kutty",
-      "title": "Appa Kutty",
-      "theaters": [
-        "Thinnappa"
-      ],
-      "screens": [
-        "Thinnappa Screen-2 RGB Laser Atmos"
-      ],
-      "poster": "https://s2.thinnappatheatre.com/uploads/movie/MOV8955977382/t3_08318202611170521.jpg",
-      "link": "https://karurcinemas.com"
+      "poster": "https://www.amuthatheatres.com/uploads/movie/MOV5568038171/t3_47086202612021545.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJBS1QiOw%3D%3D",
+      "link": "https://www.karurcinemas.com/movies/czozOiJBS1QiOw%3D%3D"
     },
     {
       "id": "aakasamlo-oka-tara",
@@ -255,33 +527,36 @@
       "screens": [
         "Kavithalaya"
       ],
+      "screenLinks": [
+        {
+          "theater": "Kavithalaya",
+          "screen": "Kavithalaya",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJBT1QiOw%3D%3D"
+        }
+      ],
       "poster": "https://www.kavithalaya.in/uploads/movie/MOV4534958463/t3_10284202611181626.jpg",
-      "link": "https://karurcinemas.com"
+      "bookingUrl": "https://www.karurcinemas.com/movies/czozOiJBT1QiOw%3D%3D",
+      "link": "https://www.karurcinemas.com/movies/czozOiJBT1QiOw%3D%3D"
     },
     {
       "id": "ramayana",
       "title": "Ramayana",
       "theaters": [
-        "Thinnappa",
-        "Amutha"
+        "PonAmutha"
       ],
       "screens": [
-        "Amutha 4K Dolby Atmos, Thinnappa Screen-2 RGB Laser Atmos"
+        "PonAmutha Dolby Atmos"
       ],
-      "poster": "https://s2.thinnappatheatre.com/uploads/movie/MOV7489239183/t3_95687202611170500.jpg",
-      "link": "https://karurcinemas.com"
-    },
-    {
-      "id": "scene",
-      "title": "Scene",
-      "theaters": [
-        "Kalaiarangam"
+      "screenLinks": [
+        {
+          "theater": "PonAmutha",
+          "screen": "PonAmutha Dolby Atmos",
+          "bookingUrl": "https://www.karurcinemas.com/movies/czo1OiJSQVlBTSI7"
+        }
       ],
-      "screens": [
-        "Kalaiarangam 4K Dolby Atmos"
-      ],
-      "poster": "https://www.kcineplex.in/uploads/movie/MOV2149160447/t3_51964202610310846.jpg",
-      "link": "https://karurcinemas.com"
+      "poster": "https://www.amuthatheatres.com/uploads/movie/MOV7741532993/t3_37593202612021528.jpg",
+      "bookingUrl": "https://www.karurcinemas.com/movies/czo1OiJSQVlBTSI7",
+      "link": "https://www.karurcinemas.com/movies/czo1OiJSQVlBTSI7"
     }
   ]
 }
