@@ -154,10 +154,11 @@
     return openings;
   }
 
-  function getBookingUrl(item) {
-    const raw = (item && (item.bookingUrl || item.link)) || WEBSITE_URL;
+  function normalizeUrlValue(raw, fallbackUrl = WEBSITE_URL) {
+    const candidate = raw ? String(raw).trim() : '';
+    if (!candidate) return fallbackUrl;
     try {
-      const parsed = new URL(String(raw).trim(), WEBSITE_URL);
+      const parsed = new URL(candidate, WEBSITE_URL);
       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
         const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
         if (host === 'karurcinemas.com' && parsed.pathname === '/' && !parsed.search && !parsed.hash) {
@@ -166,25 +167,115 @@
         return parsed.href;
       }
     } catch {
-      // Fall back to the generic home page if a stored URL is malformed.
+      // Fall back if a stored URL is malformed.
     }
-    return WEBSITE_URL;
+    return fallbackUrl;
+  }
+
+  function getBookingUrl(item) {
+    const raw = (item && (item.bookingUrl || item.link)) || WEBSITE_URL;
+    return normalizeUrlValue(raw, WEBSITE_URL);
+  }
+
+  function matchCanonicalTheater(text) {
+    const source = String(text || '');
+    if (!source) return '';
+    if (/\bpon[\s_-]*amutha\b/i.test(source)) return 'PonAmutha';
+    const withoutPon = source.replace(/\bpon[\s_-]*amutha\b/gi, ' ');
+    const list = [
+      { name: 'Ajantha', regex: /\bajantha\b/i },
+      { name: 'Ellora', regex: /\bellora\b/i },
+      { name: 'Thinnappa', regex: /\bthinnappa\b/i },
+      { name: 'Amutha', regex: /\bamutha\b/i },
+      { name: 'Kalaiarangam', regex: /\bkalaiarangam\b/i },
+      { name: 'Kavithalaya', regex: /\bkavithalaya\b/i },
+    ];
+    for (const entry of list) {
+      if (entry.regex.test(withoutPon)) return entry.name;
+    }
+    return '';
+  }
+
+  function formatScreenButtonLabels(rawTheater, rawScreen) {
+    const theater =
+      matchCanonicalTheater(rawTheater) ||
+      matchCanonicalTheater(rawScreen) ||
+      String(rawTheater || rawScreen || 'Karur Cinemas').trim();
+    const screenStr = String(rawScreen || '').trim();
+    if (!screenStr) {
+      return { theater, meta: '' };
+    }
+    const escapedTheater = theater.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let meta = screenStr
+      .replace(/\bpon[\s_-]*amutha\b/gi, '')
+      .replace(new RegExp(`\\b${escapedTheater}\\b`, 'i'), '')
+      .replace(/^[\s\-:•,|]+|[\s\-:•,|]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (/^screen$/i.test(meta)) meta = '';
+    return { theater, meta };
+  }
+
+  function getScreenEntries(item) {
+    const defaultUrl = getBookingUrl(item);
+    const entries = [];
+    const seenKeys = new Set();
+
+    const addEntry = (rawTheater, rawScreen, rawUrl) => {
+      const { theater, meta } = formatScreenButtonLabels(rawTheater, rawScreen);
+      const bookingUrl = normalizeUrlValue(rawUrl, defaultUrl);
+      const numMatch = `${rawScreen || ''} ${meta}`.match(/\b(?:screen|audi)[\s_-]*(\d+)\b/i);
+      const key = `${theater.toLowerCase()}${numMatch ? `::screen-${numMatch[1]}` : ''}`;
+      if (!key || seenKeys.has(key)) return;
+      seenKeys.add(key);
+      entries.push({ theater, meta, bookingUrl });
+    };
+
+    if (Array.isArray(item?.screenLinks) && item.screenLinks.length > 0) {
+      for (const linkEntry of item.screenLinks) {
+        if (!linkEntry) continue;
+        addEntry(linkEntry.theater, linkEntry.screen, linkEntry.bookingUrl || linkEntry.link);
+      }
+    }
+
+    if (entries.length === 0 && Array.isArray(item?.screens) && item.screens.length > 0) {
+      for (const rawScreen of item.screens) {
+        for (const seg of String(rawScreen || '').split(/\s*[,;|&]+\s*|\s+\/\s+/)) {
+          const cleanSeg = seg.trim();
+          if (!cleanSeg) continue;
+          const inferredTheater = matchCanonicalTheater(cleanSeg);
+          addEntry(
+            inferredTheater || (Array.isArray(item?.theaters) && item.theaters.length === 1 ? item.theaters[0] : ''),
+            cleanSeg,
+            defaultUrl
+          );
+        }
+      }
+    }
+
+    if (entries.length === 0 && Array.isArray(item?.theaters) && item.theaters.length > 0) {
+      for (const t of item.theaters) {
+        addEntry(t, t, defaultUrl);
+      }
+    }
+
+    if (entries.length === 0) {
+      entries.push({ theater: 'Karur Cinemas', meta: '', bookingUrl: defaultUrl });
+    }
+
+    return entries;
   }
 
   function createMovieCard(item) {
     const newActive = isItemNewActive(item);
     const doomsday = Boolean(item.isDoomsday || isDoomsdayTitle(item.title));
     const bookingUrl = getBookingUrl(item);
+    const screenEntries = getScreenEntries(item);
+    const uniqueScreenUrls = Array.from(new Set(screenEntries.map((s) => s.bookingUrl)));
 
     const card = document.createElement('article');
     card.className = `movie-card${doomsday ? ' card-doomsday' : ''}`;
     card.dataset.bookingUrl = bookingUrl;
-    card.addEventListener('click', (event) => {
-      if (event.target && event.target.closest('a, button')) {
-        return;
-      }
-      window.open(bookingUrl, '_blank', 'noopener,noreferrer');
-    });
 
     const posterWrap = document.createElement('div');
     posterWrap.className = 'poster-wrap';
@@ -270,17 +361,81 @@
     const footer = document.createElement('div');
     footer.className = 'card-footer';
 
-    const link = document.createElement('a');
-    link.className = 'book-link';
-    link.href = bookingUrl;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.textContent = 'Book Ticket ↗';
-    link.setAttribute('aria-label', `Book Ticket for ${item.title || 'Karur Cinemas Release'}`);
-    footer.appendChild(link);
+    const screenActions = document.createElement('div');
+    screenActions.className = `screen-actions ${
+      screenEntries.length > 1 ? 'screen-actions-multi' : 'screen-actions-single'
+    }`;
 
+    for (const entry of screenEntries) {
+      const isNewScreen = newActive && newTheaterSet.has(entry.theater);
+      const screenBtn = document.createElement('a');
+      screenBtn.className = `screen-btn${
+        screenEntries.length === 1 ? ' screen-btn-single' : ' screen-btn-multi'
+      }${isNewScreen ? ' screen-btn-new' : ''}`;
+      screenBtn.href = entry.bookingUrl;
+      screenBtn.target = '_blank';
+      screenBtn.rel = 'noopener noreferrer';
+      screenBtn.dataset.theater = entry.theater;
+      screenBtn.setAttribute(
+        'aria-label',
+        `${entry.theater}${entry.meta ? ` (${entry.meta})` : ''} — ${item.title || 'Movie'}`
+      );
+
+      const infoWrap = document.createElement('span');
+      infoWrap.className = 'screen-btn-info';
+
+      const dot = document.createElement('span');
+      dot.className = 'screen-btn-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      infoWrap.appendChild(dot);
+
+      const labels = document.createElement('span');
+      labels.className = 'screen-btn-labels';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'screen-btn-name';
+      nameSpan.textContent = entry.theater;
+      labels.appendChild(nameSpan);
+
+      if (entry.meta) {
+        const metaSpan = document.createElement('span');
+        metaSpan.className = 'screen-btn-meta';
+        metaSpan.textContent = entry.meta;
+        labels.appendChild(metaSpan);
+      }
+
+      infoWrap.appendChild(labels);
+      screenBtn.appendChild(infoWrap);
+
+      const arrow = document.createElement('span');
+      arrow.className = 'screen-btn-arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '↗';
+      screenBtn.appendChild(arrow);
+
+      screenActions.appendChild(screenBtn);
+    }
+
+    footer.appendChild(screenActions);
     body.appendChild(footer);
     card.appendChild(body);
+
+    card.addEventListener('click', (event) => {
+      if (event.target && event.target.closest('a, button')) {
+        return;
+      }
+      if (uniqueScreenUrls.length === 1) {
+        window.open(uniqueScreenUrls[0], '_blank', 'noopener,noreferrer');
+        return;
+      }
+      screenActions.classList.remove('screen-actions-prompt');
+      void screenActions.offsetWidth;
+      screenActions.classList.add('screen-actions-prompt');
+      setTimeout(() => {
+        screenActions.classList.remove('screen-actions-prompt');
+      }, 650);
+    });
+
     return card;
   }
 
