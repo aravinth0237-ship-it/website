@@ -2,6 +2,7 @@ const {
   WEBSITE_URL,
   NORMAL_NEW_DURATION_MS,
   DOOMSDAY_NEW_DURATION_MS,
+  DOOMSDAY_THEME_DURATION_MS,
   RECENT_FLICKER_GRACE_MS,
   isAvengersDoomsday,
   normalizeMovieKey,
@@ -24,13 +25,24 @@ function isOpeningExpired(opening, nowMs = Date.now()) {
 }
 
 /**
- * Filters out any openings whose `expiresAt` timestamp has elapsed.
+ * Checks whether a non-test opening has closed on the source website.
+ * @param {object} opening
+ * @returns {boolean}
+ */
+function isOpeningClosed(opening) {
+  return Boolean(opening && !opening.isTest && opening.isLive === false);
+}
+
+/**
+ * Filters out any openings whose `expiresAt` timestamp has elapsed or that have closed.
  * @param {Array} openings
  * @param {number} [nowMs]
  * @returns {Array}
  */
 function pruneExpiredOpenings(openings, nowMs = Date.now()) {
-  return (openings || []).filter((item) => Boolean(item) && !isOpeningExpired(item, nowMs));
+  return (openings || []).filter(
+    (item) => Boolean(item) && !isOpeningExpired(item, nowMs) && !isOpeningClosed(item)
+  );
 }
 
 /**
@@ -53,13 +65,20 @@ function refreshOpeningFlags(opening, nowMs = Date.now()) {
     opening.screens,
     bookingUrl
   );
+  const doomsday = isAvengersDoomsday(opening.title);
+  const themeUntilMs = opening.themeUntil ? Date.parse(opening.themeUntil) : NaN;
+  const themeActive =
+    doomsday &&
+    (Number.isFinite(themeUntilMs) ? themeUntilMs > nowMs : activeNew);
   return {
     ...opening,
     bookingUrl,
     link: bookingUrl,
     screenLinks,
-    isDoomsday: isAvengersDoomsday(opening.title),
+    isDoomsday: doomsday,
     isNew: activeNew,
+    themeUntil: doomsday ? opening.themeUntil || null : null,
+    isDoomsdayThemeActive: themeActive,
     newTheaters: activeNew && Array.isArray(opening.newTheaters) ? opening.newTheaters : [],
   };
 }
@@ -85,8 +104,8 @@ function sortOpenings(openings) {
 /**
  * Applies a website scan result to persisted state while enforcing:
  * - Initial baseline never enters New Updates and never triggers push notifications.
- * - Normal new movies/theaters stay in New Updates for 48 hours.
- * - Avengers: Doomsday (any theater) stays in New Updates for 96 hours (4 days).
+ * - Normal new movies/theaters stay in New Updates for 24 hours.
+ * - Avengers: Doomsday (any theater) stays in New Updates for 48 hours and keeps Doctor Doom theme active for 150 hours.
  * - Zero spam: only brand-new movies or newly added theaters trigger once.
  *
  * @param {{ lastChecked: string|null, openings: Array, lastWebsiteMovies: Array }} prevState
@@ -149,6 +168,7 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         isLive: true,
         isNew: false,
         newUntil: null,
+        themeUntil: null,
         newTheaters: [],
         isDoomsday: isAvengersDoomsday(movie.title),
         notifiedTheaters: [...(movie.theaters || [])],
@@ -187,6 +207,7 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
   }
 
   const newNotifications = [];
+  const nextLiveOpenings = new Map();
 
   for (const movie of scannedMovies) {
     const key = movie.id || normalizeMovieKey(movie.title);
@@ -219,11 +240,13 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         isLive: true,
         isNew: true,
         newUntil: new Date(nowMs + durationMs).toISOString(),
+        themeUntil: doomsday ? new Date(nowMs + DOOMSDAY_THEME_DURATION_MS).toISOString() : null,
         newTheaters: [...currentTheaters],
         isDoomsday: doomsday,
         notifiedTheaters: [...currentTheaters],
       };
       openingMap.set(key, entry);
+      nextLiveOpenings.set(key, entry);
       newNotifications.push({
         movie: entry,
         addedTheaters: [...currentTheaters],
@@ -289,6 +312,9 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
       existing.detectedAt = nowIso;
       existing.isNew = true;
       existing.newUntil = new Date(nowMs + durationMs).toISOString();
+      if (doomsday) {
+        existing.themeUntil = new Date(nowMs + DOOMSDAY_THEME_DURATION_MS).toISOString();
+      }
       existing.newTheaters = mergedNewTheaters;
 
       newNotifications.push({
@@ -297,12 +323,14 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         isDoomsday: doomsday,
       });
     }
+
+    nextLiveOpenings.set(key, existing);
   }
 
   return {
     state: {
       lastChecked: nowIso,
-      openings: sortOpenings([...activeTestOpenings, ...Array.from(openingMap.values())]),
+      openings: sortOpenings([...activeTestOpenings, ...Array.from(nextLiveOpenings.values())]),
       lastWebsiteMovies: scannedMovies,
     },
     newNotifications,
@@ -312,6 +340,7 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
 
 module.exports = {
   isOpeningExpired,
+  isOpeningClosed,
   pruneExpiredOpenings,
   refreshOpeningFlags,
   getNewDurationMs,

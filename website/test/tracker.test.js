@@ -11,6 +11,7 @@ const {
   THEATERS,
   NORMAL_NEW_DURATION_MS,
   DOOMSDAY_NEW_DURATION_MS,
+  DOOMSDAY_THEME_DURATION_MS,
   extractTheaterNames,
   isAvengersDoomsday,
 } = require('../src/config');
@@ -165,7 +166,7 @@ test('Parallel 3-engine AI/OCR (Promise.any) calls Gemini, Groq Vision, and OCR.
   assert.ok(calledEndpoints.some((u) => u.includes('api.ocr.space')));
 });
 
-test('48-hour & 4-day New Updates rule with zero-spam baseline and theater additions', () => {
+test('24-hour normal & 48-hour Doomsday New Updates rule with 150-hour Doom theme and zero-spam baseline', () => {
   const t0 = Date.parse('2026-11-27T06:00:00.000Z');
   const parsed = mergeMovieEntries(parseOuterMoviesHtml(SAMPLE_KARUR_HTML));
 
@@ -181,7 +182,7 @@ test('48-hour & 4-day New Updates rule with zero-spam baseline and theater addit
   const repeat = applyScanResults(afterBaseline.state, { ok: true, movies: parsed }, t1);
   assert.equal(repeat.newNotifications.length, 0);
 
-  // 3. Add a normal new movie AND a brand-new theater for Delivery Boy
+  // 3. Add a normal new movie AND a brand-new theater for Delivery Boy -> 24h in New Updates
   const t2 = t0 + 10 * 60 * 1000;
   const updatedMovies = [
     ...parsed.map((m) =>
@@ -200,9 +201,11 @@ test('48-hour & 4-day New Updates rule with zero-spam baseline and theater addit
   assert.equal(afterNormal.newNotifications.length, 2);
   const coolie = afterNormal.state.openings.find((o) => o.title === 'Coolie');
   assert.equal(coolie.isNew, true);
+  assert.equal(NORMAL_NEW_DURATION_MS, 24 * 60 * 60 * 1000);
   assert.equal(Date.parse(coolie.newUntil) - t2, NORMAL_NEW_DURATION_MS);
+  assert.equal(coolie.themeUntil, null);
 
-  // 4. Add Avengers: Doomsday at Thinnappa -> 96h (4 days)
+  // 4. Add Avengers: Doomsday at Thinnappa -> 48h in New Updates & 150h Doctor Doom theme
   const t3 = t2 + 1000;
   const withDoomsday = [
     ...updatedMovies,
@@ -219,19 +222,43 @@ test('48-hour & 4-day New Updates rule with zero-spam baseline and theater addit
   const doomsday = afterDoomsday.state.openings.find((o) => isAvengersDoomsday(o.title));
   assert.equal(doomsday.isNew, true);
   assert.equal(doomsday.isDoomsday, true);
+  assert.equal(DOOMSDAY_NEW_DURATION_MS, 48 * 60 * 60 * 1000);
+  assert.equal(DOOMSDAY_THEME_DURATION_MS, 150 * 60 * 60 * 1000);
   assert.equal(Date.parse(doomsday.newUntil) - t3, DOOMSDAY_NEW_DURATION_MS);
+  assert.equal(Date.parse(doomsday.themeUntil) - t3, DOOMSDAY_THEME_DURATION_MS);
 
-  // 5. After 49 hours: Coolie expires from New Updates, Avengers: Doomsday remains active!
+  // 5. After 25 hours: Coolie leaves New Updates (still in All Updates!), Avengers: Doomsday stays in New Updates
+  const t25h = t3 + 25 * 60 * 60 * 1000;
+  const at25h = applyScanResults(afterDoomsday.state, { ok: true, movies: withDoomsday }, t25h);
+  const coolieAt25h = at25h.state.openings.find((o) => o.title === 'Coolie');
+  const doomAt25h = at25h.state.openings.find((o) => o.title === 'Avengers: Doomsday');
+  assert.equal(coolieAt25h.isNew, false);
+  assert.equal(coolieAt25h.isLive, true); // Remains in All Updates until closed
+  assert.equal(doomAt25h.isNew, true);
+  assert.equal(doomAt25h.isDoomsdayThemeActive, true);
+  assert.equal(at25h.newNotifications.length, 0);
+
+  // 6. After 49 hours: Avengers: Doomsday leaves New Updates, BUT 150h Doom theme stays active
   const t49h = t3 + 49 * 60 * 60 * 1000;
-  const at49h = applyScanResults(afterDoomsday.state, { ok: true, movies: withDoomsday }, t49h);
-  assert.equal(at49h.state.openings.find((o) => o.title === 'Coolie').isNew, false);
-  assert.equal(at49h.state.openings.find((o) => o.title === 'Avengers: Doomsday').isNew, true);
-  assert.equal(at49h.newNotifications.length, 0);
+  const at49h = applyScanResults(at25h.state, { ok: true, movies: withDoomsday }, t49h);
+  const doomAt49h = at49h.state.openings.find((o) => o.title === 'Avengers: Doomsday');
+  assert.equal(doomAt49h.isNew, false);
+  assert.equal(doomAt49h.isDoomsdayThemeActive, true);
 
-  // 6. After 97 hours: Avengers: Doomsday expires from New Updates too
-  const t97h = t3 + 97 * 60 * 60 * 1000;
-  const at97h = applyScanResults(at49h.state, { ok: true, movies: withDoomsday }, t97h);
-  assert.equal(at97h.state.openings.find((o) => o.title === 'Avengers: Doomsday').isNew, false);
+  // 7. After 149 hours: Doom theme STILL active; after 151 hours: Doom theme expires back to normal
+  const t149h = t3 + 149 * 60 * 60 * 1000;
+  const at149h = applyScanResults(at49h.state, { ok: true, movies: withDoomsday }, t149h);
+  assert.equal(
+    at149h.state.openings.find((o) => o.title === 'Avengers: Doomsday').isDoomsdayThemeActive,
+    true
+  );
+
+  const t151h = t3 + 151 * 60 * 60 * 1000;
+  const at151h = applyScanResults(at149h.state, { ok: true, movies: withDoomsday }, t151h);
+  assert.equal(
+    at151h.state.openings.find((o) => o.title === 'Avengers: Doomsday').isDoomsdayThemeActive,
+    false
+  );
 });
 
 test('Push notifications send 5x (2s interval option) for Avengers: Doomsday and 1x for normal movies', async () => {
@@ -593,15 +620,16 @@ test('state.openings and push payloads preserve exact bookingUrl across baseline
   }
 });
 
-test('Frontend public/app.js renders per-screen booking boxes with exact theater names and direct URLs (no Direct Link / Book Ticket text)', async () => {
+test('Frontend public/app.js only navigates via theater boxes (not poster/card clicks) and disables archived links', async () => {
   const publicDir = path.join(__dirname, '..', 'public');
   const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
   const cssCode = fs.readFileSync(path.join(publicDir, 'styles.css'), 'utf8');
 
-  assert.match(cssCode, /\.movie-card\s*\{[\s\S]*cursor:\s*pointer;/);
+  assert.doesNotMatch(cssCode, /\.movie-card\s*\{[^}]*cursor:\s*pointer;/);
   assert.doesNotMatch(cssCode, /\.book-link::after\s*\{[\s\S]*position:\s*absolute;/);
   assert.match(cssCode, /\.screen-actions\s*\{/);
-  assert.match(cssCode, /\.screen-btn\s*\{/);
+  assert.match(cssCode, /\.screen-btn\s*\{[^}]*cursor:\s*pointer;/);
+  assert.match(cssCode, /\.screen-btn\.screen-btn-closed\s*\{/);
 
   function createClassList() {
     const set = new Set();
@@ -807,6 +835,24 @@ test('Frontend public/app.js renders per-screen booking boxes with exact theater
             isLive: true,
             isNew: false,
           },
+          {
+            id: 'signal-archived',
+            title: 'Signal',
+            theaters: ['Kavithalaya'],
+            screens: ['Kavithalaya'],
+            screenLinks: [
+              {
+                theater: 'Kavithalaya',
+                screen: 'Kavithalaya',
+                bookingUrl: 'https://www.karurcinemas.com/movies/czo0OiJTR05MIjs%3D',
+              },
+            ],
+            poster: '',
+            bookingUrl: 'https://www.karurcinemas.com/movies/czo0OiJTR05MIjs%3D',
+            detectedAt: '2026-11-27T06:00:00.000Z',
+            isLive: false,
+            isNew: false,
+          },
         ],
       }),
     }),
@@ -821,56 +867,57 @@ test('Frontend public/app.js renders per-screen booking boxes with exact theater
 
   const grid = ids.get('cards-grid');
   const cards = grid.querySelectorAllByClass('movie-card');
+  // Closed (isLive: false) movie must be excluded from website cards & counts
   assert.equal(cards.length, 3);
+  assert.equal(ids.get('count-all').textContent, '3');
+  assert.equal(ids.get('count-live').textContent, '3');
 
-  // Card 1: Single screen shows 1 screen-btn box with theater name & exact bookingUrl
+  // Card 1: Single screen shows 1 screen-btn <a> box with theater name & exact bookingUrl
   const card1 = cards[0];
   assert.equal(card1.querySelectorAllByClass('book-link').length, 0);
   const btns1 = card1.querySelectorAllByClass('screen-btn');
   assert.equal(btns1.length, 1);
+  assert.equal(btns1[0].tagName, 'A');
   assert.equal(btns1[0].href, 'https://www.karurcinemas.com/movies/czo0OiJEVkJZIjs%3D');
   assert.equal(btns1[0].target, '_blank');
+  assert.equal(btns1[0].rel, 'noopener noreferrer');
   assert.equal(btns1[0].querySelectorAllByClass('screen-btn-name')[0].textContent, 'Ellora');
   assert.equal(btns1[0].querySelectorAllByClass('screen-btn-meta')[0].textContent, '4K Dolby Atmos');
 
-  // Clicking Card 1 background opens exact bookingUrl in _blank
+  // Clicking poster, title, theater pill, or card background MUST NOT open the website
+  card1.querySelectorAllByClass('poster-img')[0].click();
+  card1.querySelectorAllByClass('poster-wrap')[0].click();
+  card1.querySelectorAllByClass('movie-title')[0].click();
+  card1.querySelectorAllByClass('theater-pill')[0].click();
   card1.click();
-  assert.deepEqual(openedUrls, [
-    {
-      url: 'https://www.karurcinemas.com/movies/czo0OiJEVkJZIjs%3D',
-      target: '_blank',
-      rel: 'noopener,noreferrer',
-    },
-  ]);
-  // Clicking the <a> screen button does not double-open via card click listener
   btns1[0].click();
-  assert.equal(openedUrls.length, 1);
+  assert.equal(openedUrls.length, 0);
 
-  // Card 2: Two screens show 2 separate screen-btn boxes, each with its OWN direct URL
+  // Card 2: Two screens show 2 separate screen-btn <a> boxes, each with its OWN direct URL
   const card2 = cards[1];
   const btns2 = card2.querySelectorAllByClass('screen-btn');
   assert.equal(btns2.length, 2);
+  assert.equal(btns2[0].tagName, 'A');
   assert.equal(btns2[0].querySelectorAllByClass('screen-btn-name')[0].textContent, 'Amutha');
   assert.equal(btns2[0].href, 'https://www.karurcinemas.com/movies/czo0OiJIS0FMIjs%3D');
+  assert.equal(btns2[1].tagName, 'A');
   assert.equal(btns2[1].querySelectorAllByClass('screen-btn-name')[0].textContent, 'Ajantha');
   assert.equal(btns2[1].href, 'https://www.karurcinemas.com/movies/czo0OiJIS0FKIjs%3D');
-  // Clicking Card 2 background when screens have distinct URLs prompts screen selection instead of opening wrong theater
+  card2.querySelectorAllByClass('poster-img')[0].click();
   card2.click();
-  assert.equal(openedUrls.length, 1);
-  assert.equal(card2.querySelectorAllByClass('screen-actions')[0].classList.contains('screen-actions-prompt'), true);
+  assert.equal(openedUrls.length, 0);
 
-  // Card 3: missing bookingUrl falls back to WEBSITE_URL
+  // Card 3: missing bookingUrl falls back to WEBSITE_URL with clear fallback label
   const card3 = cards[2];
   const btns3 = card3.querySelectorAllByClass('screen-btn');
   assert.equal(btns3.length, 1);
+  assert.equal(btns3[0].tagName, 'A');
   assert.equal(btns3[0].querySelectorAllByClass('screen-btn-name')[0].textContent, 'Ajantha');
   assert.equal(btns3[0].href, WEBSITE_URL);
+  assert.equal(btns3[0].querySelectorAllByClass('screen-btn-meta')[0].textContent, 'Open karurcinemas.com');
+  card3.querySelectorAllByClass('poster-img')[0].click();
   card3.click();
-  assert.deepEqual(openedUrls[1], {
-    url: WEBSITE_URL,
-    target: '_blank',
-    rel: 'noopener,noreferrer',
-  });
+  assert.equal(openedUrls.length, 0);
 });
 
 test('Scanner preserves separate per-screen bookingUrls across duplicate movie cards and Tracker drops stale removed screens', async () => {
@@ -1319,4 +1366,402 @@ test('Brand-new movie or theater added during scan immediately broadcasts to SSE
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('Scanner enriches screenLinks when theater is inferred after HTML parse and preserves distinct screen URLs', async () => {
+  const html = `
+  <!doctype html>
+  <html>
+  <body>
+    <section class="container">
+      <div class="movie-container">
+        <div class="film-img"><img src="https://www.thinnappatheatre.com/uploads/movie/1.jpg" alt="Dual Run" /></div>
+        <div class="film-info">
+          <h3>Dual Run</h3>
+          <h5>[Screen : Screen-1 4K Dolby Atmos]</h5>
+          <a href="https://www.karurcinemas.com/movies/dual-s1">Book a ticket</a>
+        </div>
+      </div>
+      <div class="movie-container">
+        <div class="film-img"><img src="https://www.thinnappatheatre.com/uploads/movie/2.jpg" alt="Dual Run" /></div>
+        <div class="film-info">
+          <h3>Dual Run</h3>
+          <h5>[Screen : RGB Laser Atmos]</h5>
+          <a href="https://www.karurcinemas.com/movies/dual-s2">Book a ticket</a>
+        </div>
+      </div>
+    </section>
+  </body>
+  </html>`;
+
+  const res = await scanWebsite({
+    fetchImpl: async () => ({ ok: true, status: 200, text: async () => html }),
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.movies.length, 1);
+  assert.deepEqual(res.movies[0].theaters, ['Thinnappa']);
+  assert.deepEqual(res.movies[0].screenLinks, [
+    {
+      theater: 'Thinnappa',
+      screen: 'Screen-1 4K Dolby Atmos',
+      bookingUrl: 'https://www.karurcinemas.com/movies/dual-s1',
+    },
+    {
+      theater: 'Thinnappa',
+      screen: 'RGB Laser Atmos',
+      bookingUrl: 'https://www.karurcinemas.com/movies/dual-s2',
+    },
+  ]);
+});
+
+test('Closed movies are removed from state.openings on scan and pruned on /api/status (while scan errors preserve live movies)', async () => {
+  const t0 = Date.parse('2026-12-06T03:00:00.000Z');
+  const parsed = mergeMovieEntries(parseOuterMoviesHtml(SAMPLE_KARUR_HTML));
+  const baseline = applyScanResults({ lastChecked: null, openings: [], lastWebsiteMovies: [] }, { ok: true, movies: parsed }, t0);
+  assert.equal(baseline.state.openings.length, 4);
+
+  // Failed scan must NOT wipe live movies
+  const failedScan = applyScanResults(baseline.state, { ok: false, error: 'timeout', movies: [] }, t0 + 60000);
+  assert.equal(failedScan.state.openings.length, 4);
+
+  // Successful scan where "Delivery Boy" and "Niram" closed -> immediately removed from openings
+  const remaining = parsed.filter((m) => m.title !== 'Delivery Boy' && m.title !== 'Niram');
+  const afterClose = applyScanResults(failedScan.state, { ok: true, movies: remaining }, t0 + 120000);
+  assert.equal(afterClose.state.openings.length, 2);
+  assert.deepEqual(
+    afterClose.state.openings.map((o) => o.title).sort(),
+    ['O.M', 'Ramayana']
+  );
+
+  // Express startup & /api/status also prune legacy isLive: false entries from disk state
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-closed-prune-'));
+  const stateFile = path.join(tmpDir, 'state.json');
+  fs.writeFileSync(
+    stateFile,
+    JSON.stringify({
+      lastChecked: '2026-12-06T03:00:00.000Z',
+      openings: [
+        {
+          id: 'live-movie',
+          title: 'Train',
+          theaters: ['Thinnappa'],
+          screens: ['Thinnappa Screen-2'],
+          bookingUrl: 'https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D',
+          isLive: true,
+          isNew: false,
+        },
+        {
+          id: 'closed-movie',
+          title: 'Delivery Boy',
+          theaters: ['Ellora'],
+          screens: ['Ellora 4K Dolby Atmos'],
+          bookingUrl: 'https://www.karurcinemas.com/movies/czo0OiJEVkJZIjs%3D',
+          isLive: false,
+          isNew: false,
+        },
+      ],
+      lastWebsiteMovies: [],
+    })
+  );
+
+  const appBundle = createApp({
+    stateFile,
+    scanWebsite: async () => ({ ok: true, movies: [] }),
+    notifyNewOpening: async () => ({ count: 0 }),
+  });
+  const server = http.createServer(appBundle.app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const statusJson = await (await fetch(`http://127.0.0.1:${port}/api/status`)).json();
+    assert.equal(statusJson.openings.length, 1);
+    assert.equal(statusJson.openings[0].title, 'Train');
+  } finally {
+    appBundle.clearTimers();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Notification targets newly added theater URL and Frontend enforces 150h Doctor Doom green theme & 5x local alerts', async () => {
+  const sentPayloads = [];
+  await notifyNewOpening(
+    {
+      movie: {
+        id: 'hello-kadhal',
+        title: 'Hello Kadhal',
+        bookingUrl: 'https://www.karurcinemas.com/movies/czo0OiJIS0FMIjs%3D',
+        screenLinks: [
+          {
+            theater: 'Amutha',
+            screen: 'Amutha 4K Dolby Atmos',
+            bookingUrl: 'https://www.karurcinemas.com/movies/czo0OiJIS0FMIjs%3D',
+          },
+          {
+            theater: 'Ajantha',
+            screen: 'Ajantha 4K Dolby Atmos',
+            bookingUrl: 'https://www.karurcinemas.com/movies/czo0OiJIS0FKIjs%3D',
+          },
+        ],
+      },
+      addedTheaters: ['Ajantha'],
+      isDoomsday: false,
+    },
+    {
+      subscriptions: [{ endpoint: 'https://push.example/sub1', keys: { p256dh: 'a', auth: 'b' } }],
+      sendNotification: async (_, bodyStr) => sentPayloads.push(JSON.parse(bodyStr)),
+    }
+  );
+  assert.equal(sentPayloads.length, 1);
+  assert.equal(sentPayloads[0].url, 'https://www.karurcinemas.com/movies/czo0OiJIS0FKIjs%3D');
+
+  const publicDir = path.join(__dirname, '..', 'public');
+  const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
+
+  function createClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) =>
+        force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : force ? set.add(c) : set.delete(c),
+      contains: (c) => set.has(c),
+    };
+  }
+
+  function createElement(tagName) {
+    return {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      className: '',
+      textContent: '',
+      _innerHTML: '',
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(val) {
+        this._innerHTML = String(val || '');
+        if (!this._innerHTML) this.children = [];
+      },
+      dataset: {},
+      attributes: {},
+      children: [],
+      parentNode: null,
+      listeners: {},
+      classList: createClassList(),
+      setAttribute(name, val) {
+        this.attributes[name] = String(val);
+      },
+      appendChild(child) {
+        if (!child) return child;
+        if (child.isFragment) {
+          for (const item of child.children) {
+            item.parentNode = this;
+            this.children.push(item);
+          }
+          child.children = [];
+          return child;
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      click() {
+        for (const fn of this.listeners.click || []) {
+          fn({ type: 'click', target: this, preventDefault() {} });
+        }
+      },
+      closest() {
+        return null;
+      },
+    };
+  }
+
+  const ids = new Map();
+  for (const id of [
+    'doomsday-banner',
+    'meta-theme-color',
+    'last-checked-text',
+    'cards-grid',
+    'empty-state',
+    'count-all',
+    'count-new',
+    'count-live',
+    'check-now-btn',
+    'enable-notifications-btn',
+    'test-alert-btn',
+    'toast-bar',
+  ]) {
+    ids.set(id, createElement('div'));
+  }
+
+  const storage = new Map();
+  const shownNotifications = [];
+  let apiMode = 'doom-active';
+  const doomFutureMs = Date.now() + 100 * 60 * 60 * 1000;
+
+  function FakeNotification(title, options) {
+    shownNotifications.push({ title, options });
+  }
+  FakeNotification.permission = 'granted';
+
+  const docEl = createElement('html');
+  const sandbox = {
+    window: {
+      location: { search: '', origin: 'http://localhost:3000' },
+      open: () => {},
+      atob: () => '',
+      Notification: FakeNotification,
+    },
+    Notification: FakeNotification,
+    document: {
+      documentElement: docEl,
+      getElementById: (id) => ids.get(id) || null,
+      querySelectorAll: () => [],
+      createElement,
+      createDocumentFragment: () => ({
+        isFragment: true,
+        children: [],
+        appendChild(c) {
+          this.children.push(c);
+          return c;
+        },
+      }),
+    },
+    URL,
+    URLSearchParams,
+    AbortController,
+    Date,
+    Set,
+    Map,
+    Array,
+    Number,
+    String,
+    Boolean,
+    JSON,
+    Math,
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    navigator: {},
+    fetch: async (url) => {
+      if (String(url).includes('/api/check-now')) {
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            lastChecked: new Date().toISOString(),
+            doomsdayThemeUntil: new Date(doomFutureMs).toISOString(),
+            newAdded: 1,
+            subscribedCount: 0,
+            newReleases: [
+              {
+                id: 'avengers-doomsday',
+                title: 'Avengers: Doomsday',
+                addedTheaters: ['Thinnappa'],
+                isDoomsday: true,
+                bookingUrl: 'https://www.karurcinemas.com/movies/doomsday',
+                detectedAt: new Date().toISOString(),
+              },
+            ],
+            openings: [
+              {
+                id: 'avengers-doomsday',
+                title: 'Avengers: Doomsday',
+                theaters: ['Thinnappa'],
+                screens: ['Thinnappa Screen-1'],
+                bookingUrl: 'https://www.karurcinemas.com/movies/doomsday',
+                isLive: true,
+                isNew: false, // Even after 48h New Updates expires, 150h theme stays active
+                themeUntil: new Date(doomFutureMs).toISOString(),
+                isDoomsday: true,
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          lastChecked: new Date().toISOString(),
+          doomsdayThemeUntil:
+            apiMode === 'doom-active' ? new Date(doomFutureMs).toISOString() : null,
+          openings:
+            apiMode === 'doom-active'
+              ? [
+                  {
+                    id: 'avengers-doomsday',
+                    title: 'Avengers: Doomsday',
+                    theaters: ['Thinnappa'],
+                    screens: ['Thinnappa Screen-1'],
+                    bookingUrl: 'https://www.karurcinemas.com/movies/doomsday',
+                    isLive: true,
+                    isNew: false,
+                    themeUntil: new Date(doomFutureMs).toISOString(),
+                    isDoomsday: true,
+                  },
+                ]
+              : [
+                  {
+                    id: 'avengers-doomsday',
+                    title: 'Avengers: Doomsday',
+                    theaters: ['Thinnappa'],
+                    screens: ['Thinnappa Screen-1'],
+                    bookingUrl: 'https://www.karurcinemas.com/movies/doomsday',
+                    isLive: true,
+                    isNew: false,
+                    themeUntil: new Date(Date.now() - 1000).toISOString(),
+                    isDoomsday: true,
+                  },
+                ],
+        }),
+      };
+    },
+    setTimeout: (fn, delay) => {
+      if (delay >= 0 && delay <= 10000) {
+        return setTimeout(fn, 2);
+      }
+      return 0;
+    },
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+
+  vm.runInNewContext(appCode, sandbox);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  // Theme stays active during 150h window even when isNew is false
+  assert.equal(docEl.classList.contains('theme-doomsday'), true);
+  assert.equal(ids.get('doomsday-banner').classList.contains('hidden'), false);
+  assert.equal(ids.get('meta-theme-color').attributes.content, '#1d761c');
+
+  // Check Now detecting Avengers: Doomsday fires 5 continuous local notifications when unsubscribed
+  ids.get('check-now-btn').click();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(shownNotifications.length, 5);
+  assert.match(shownNotifications[0].title, /URGENT \(1\/5\): Avengers: Doomsday/);
+  assert.match(shownNotifications[4].title, /URGENT \(5\/5\): Avengers: Doomsday/);
+
+  // Simulate after 150h expiry: clear cached theme deadline and re-render expired theme -> normal theme returns
+  apiMode = 'doom-expired';
+  storage.clear();
+  // Re-run with expired status in fresh context to simulate 150h elapsed reload
+  const docEl2 = createElement('html');
+  const sandbox2 = {
+    ...sandbox,
+    document: { ...sandbox.document, documentElement: docEl2 },
+  };
+  vm.runInNewContext(appCode, sandbox2);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(docEl2.classList.contains('theme-doomsday'), false);
+  assert.equal(ids.get('doomsday-banner').classList.contains('hidden'), true);
+  assert.equal(ids.get('meta-theme-color').attributes.content, '#e50914');
 });

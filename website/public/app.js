@@ -1,6 +1,7 @@
 (() => {
   const WEBSITE_URL = 'https://karurcinemas.com';
-  const CACHE_KEY = 'kc_tracker_state_v1';
+  const CACHE_KEY = 'kc_tracker_state_v4';
+  const DOOMSDAY_THEME_KEY = 'kc_doomsday_theme_until_v1';
   const FALLBACK_POSTER =
     'data:image/svg+xml;utf8,' +
     encodeURIComponent(
@@ -13,11 +14,12 @@
     );
 
   let activeTab = 'all';
-  let currentData = { lastChecked: null, openings: [] };
+  let currentData = { lastChecked: null, doomsdayThemeUntil: null, openings: [] };
   let toastTimer = null;
   let toastTargetTab = null;
   let localReleasePushTimers = [];
   let eventsSource = null;
+  let hasLocalPushSubscription = false;
   const notifiedReleaseKeys = new Set();
 
   const dom = {
@@ -43,6 +45,7 @@
 
   function isItemActive(item) {
     if (!item) return false;
+    if (!item.isLive && !item.isTest) return false;
     if (item.expiresAt !== undefined && item.expiresAt !== null) {
       const expMs = Number(item.expiresAt);
       if (Number.isFinite(expMs) && expMs <= Date.now()) return false;
@@ -95,17 +98,65 @@
     }, 5000);
   }
 
-  function updateDoomsdayTheme(openings) {
-    const activeDoomsday = (openings || []).some(
-      (item) =>
-        (item.isDoomsday || isDoomsdayTitle(item.title)) &&
-        (isItemNewActive(item) || Boolean(item.isLive))
-    );
+  function getDoomsdayThemeUntilMs(openings, serverThemeUntil) {
+    const now = Date.now();
+    let maxMs = 0;
+
+    if (serverThemeUntil) {
+      const parsedServer = Date.parse(serverThemeUntil);
+      if (Number.isFinite(parsedServer) && parsedServer > maxMs) {
+        maxMs = parsedServer;
+      }
+    }
+
+    for (const item of openings || []) {
+      if (!item || !(item.isDoomsday || isDoomsdayTitle(item.title))) continue;
+      if (item.themeUntil) {
+        const parsedItem = Date.parse(item.themeUntil);
+        if (Number.isFinite(parsedItem) && parsedItem > maxMs) {
+          maxMs = parsedItem;
+        }
+      } else if (item.isDoomsdayThemeActive !== undefined) {
+        if (item.isDoomsdayThemeActive && maxMs === 0) {
+          maxMs = now + 1;
+        }
+      } else if (isItemNewActive(item)) {
+        const parsedNew = item.newUntil ? Date.parse(item.newUntil) : now + 1;
+        if (Number.isFinite(parsedNew) && parsedNew > maxMs) {
+          maxMs = parsedNew;
+        }
+      }
+    }
+
+    try {
+      if (maxMs > now) {
+        localStorage.setItem(DOOMSDAY_THEME_KEY, new Date(maxMs).toISOString());
+      } else {
+        const stored = localStorage.getItem(DOOMSDAY_THEME_KEY);
+        if (stored) {
+          const parsedStored = Date.parse(stored);
+          if (Number.isFinite(parsedStored) && parsedStored > now) {
+            maxMs = parsedStored;
+          } else {
+            localStorage.removeItem(DOOMSDAY_THEME_KEY);
+          }
+        }
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+
+    return maxMs > now ? maxMs : 0;
+  }
+
+  function updateDoomsdayTheme(openings, serverThemeUntil) {
+    const themeUntilMs = getDoomsdayThemeUntilMs(openings, serverThemeUntil);
+    const activeDoomsday = themeUntilMs > Date.now();
 
     if (activeDoomsday) {
       document.documentElement.classList.add('theme-doomsday');
       dom.doomsdayBanner?.classList.remove('hidden');
-      if (dom.metaThemeColor) dom.metaThemeColor.setAttribute('content', '#064e3b');
+      if (dom.metaThemeColor) dom.metaThemeColor.setAttribute('content', '#1d761c');
     } else {
       document.documentElement.classList.remove('theme-doomsday');
       dom.doomsdayBanner?.classList.add('hidden');
@@ -189,11 +240,23 @@
     const addEntry = (rawTheater, rawScreen, rawUrl) => {
       const { theater, meta } = formatScreenButtonLabels(rawTheater, rawScreen);
       const bookingUrl = normalizeUrlValue(rawUrl, defaultUrl);
-      const numMatch = `${rawScreen || ''} ${meta}`.match(/\b(?:screen|audi)[\s_-]*(\d+)\b/i);
-      const key = `${theater.toLowerCase()}${numMatch ? `::screen-${numMatch[1]}` : ''}`;
-      if (!key || seenKeys.has(key)) return;
-      seenKeys.add(key);
-      entries.push({ theater, meta, bookingUrl });
+      const numMatch = `${rawScreen || ''} ${meta}`.match(
+        /\b(?:screen|audi)[\s_-]*(\d+)\b|\bs(\d+)\b/i
+      );
+      const screenNum = numMatch ? numMatch[1] || numMatch[2] : '';
+      const baseKey = `${theater.toLowerCase()}${screenNum ? `::screen-${screenNum}` : ''}`;
+      if (!baseKey) return;
+      const existing = entries.find((e) => e._key === baseKey);
+      if (existing) {
+        if (existing.bookingUrl === bookingUrl) return;
+        const urlKey = `${baseKey}::${bookingUrl}`;
+        if (seenKeys.has(urlKey)) return;
+        seenKeys.add(urlKey);
+        entries.push({ theater, meta, bookingUrl, _key: urlKey });
+        return;
+      }
+      seenKeys.add(baseKey);
+      entries.push({ theater, meta, bookingUrl, _key: baseKey });
     };
 
     if (Array.isArray(item?.screenLinks) && item.screenLinks.length > 0) {
@@ -228,19 +291,19 @@
       entries.push({ theater: 'Karur Cinemas', meta: '', bookingUrl: defaultUrl });
     }
 
-    return entries;
+    return entries.map(({ _key, ...rest }) => rest);
   }
 
   function createMovieCard(item) {
+    const isLive = Boolean(item.isLive);
     const newActive = isItemNewActive(item);
     const doomsday = Boolean(item.isDoomsday || isDoomsdayTitle(item.title));
-    const bookingUrl = getBookingUrl(item);
     const screenEntries = getScreenEntries(item);
-    const uniqueScreenUrls = Array.from(new Set(screenEntries.map((s) => s.bookingUrl)));
 
     const card = document.createElement('article');
-    card.className = `movie-card${doomsday ? ' card-doomsday' : ''}`;
-    card.dataset.bookingUrl = bookingUrl;
+    card.className = `movie-card${doomsday ? ' card-doomsday' : ''}${
+      !isLive ? ' card-archived' : ''
+    }`;
 
     const posterWrap = document.createElement('div');
     posterWrap.className = 'poster-wrap';
@@ -325,19 +388,28 @@
     }`;
 
     for (const entry of screenEntries) {
-      const isNewScreen = newActive && newTheaterSet.has(entry.theater);
-      const screenBtn = document.createElement('a');
+      const isNewScreen = isLive && newActive && newTheaterSet.has(entry.theater);
+      const screenBtn = document.createElement(isLive ? 'a' : 'div');
       screenBtn.className = `screen-btn${
         screenEntries.length === 1 ? ' screen-btn-single' : ' screen-btn-multi'
-      }${isNewScreen ? ' screen-btn-new' : ''}`;
-      screenBtn.href = entry.bookingUrl;
-      screenBtn.target = '_blank';
-      screenBtn.rel = 'noopener noreferrer';
+      }${isNewScreen ? ' screen-btn-new' : ''}${!isLive ? ' screen-btn-closed' : ''}`;
       screenBtn.dataset.theater = entry.theater;
-      screenBtn.setAttribute(
-        'aria-label',
-        `${entry.theater}${entry.meta ? ` (${entry.meta})` : ''} — ${item.title || 'Movie'}`
-      );
+
+      if (isLive) {
+        screenBtn.href = entry.bookingUrl;
+        screenBtn.target = '_blank';
+        screenBtn.rel = 'noopener noreferrer';
+        screenBtn.setAttribute(
+          'aria-label',
+          `${entry.theater}${entry.meta ? ` (${entry.meta})` : ''} — ${item.title || 'Movie'}`
+        );
+      } else {
+        screenBtn.setAttribute('aria-disabled', 'true');
+        screenBtn.setAttribute(
+          'aria-label',
+          `${entry.theater}${entry.meta ? ` (${entry.meta})` : ''} — Bookings Closed`
+        );
+      }
 
       const infoWrap = document.createElement('span');
       infoWrap.className = 'screen-btn-info';
@@ -355,21 +427,31 @@
       nameSpan.textContent = entry.theater;
       labels.appendChild(nameSpan);
 
-      if (entry.meta) {
+      const metaText = isLive
+        ? entry.meta || (entry.bookingUrl === WEBSITE_URL ? 'Open karurcinemas.com' : '')
+        : 'Bookings Closed';
+      if (metaText) {
         const metaSpan = document.createElement('span');
         metaSpan.className = 'screen-btn-meta';
-        metaSpan.textContent = entry.meta;
+        metaSpan.textContent = metaText;
         labels.appendChild(metaSpan);
       }
 
       infoWrap.appendChild(labels);
       screenBtn.appendChild(infoWrap);
 
-      const arrow = document.createElement('span');
-      arrow.className = 'screen-btn-arrow';
-      arrow.setAttribute('aria-hidden', 'true');
-      arrow.textContent = '↗';
-      screenBtn.appendChild(arrow);
+      if (isLive) {
+        const arrow = document.createElement('span');
+        arrow.className = 'screen-btn-arrow';
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.textContent = '↗';
+        screenBtn.appendChild(arrow);
+      } else {
+        const closedTag = document.createElement('span');
+        closedTag.className = 'screen-btn-status';
+        closedTag.textContent = 'Closed';
+        screenBtn.appendChild(closedTag);
+      }
 
       screenActions.appendChild(screenBtn);
     }
@@ -377,22 +459,6 @@
     footer.appendChild(screenActions);
     body.appendChild(footer);
     card.appendChild(body);
-
-    card.addEventListener('click', (event) => {
-      if (event.target && event.target.closest('a, button')) {
-        return;
-      }
-      if (uniqueScreenUrls.length === 1) {
-        window.open(uniqueScreenUrls[0], '_blank', 'noopener,noreferrer');
-        return;
-      }
-      screenActions.classList.remove('screen-actions-prompt');
-      void screenActions.offsetWidth;
-      screenActions.classList.add('screen-actions-prompt');
-      setTimeout(() => {
-        screenActions.classList.remove('screen-actions-prompt');
-      }, 650);
-    });
 
     return card;
   }
@@ -403,6 +469,7 @@
 
     currentData = {
       lastChecked: data?.lastChecked || null,
+      doomsdayThemeUntil: data?.doomsdayThemeUntil || null,
       openings,
     };
 
@@ -424,7 +491,7 @@
         : 'Last Checked: Syncing baseline';
     }
 
-    updateDoomsdayTheme(openings);
+    updateDoomsdayTheme(openings, data?.doomsdayThemeUntil);
 
     const visible = filterOpenings(openings, activeTab);
     dom.cardsGrid.innerHTML = '';
@@ -465,7 +532,7 @@
 
   async function fetchStatus() {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
+    const timer = setTimeout(() => controller.abort(), 8000);
     try {
       const res = await fetch('/api/status', {
         cache: 'no-store',
@@ -504,7 +571,13 @@
   async function showBrowserNotification(title, options) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     try {
-      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker?.ready : null;
+      const reg =
+        'serviceWorker' in navigator && navigator.serviceWorker?.ready
+          ? await Promise.race([
+              navigator.serviceWorker.ready,
+              new Promise((resolve) => setTimeout(() => resolve(null), 1000)),
+            ])
+          : null;
       if (reg && reg.showNotification) {
         await reg.showNotification(title, options);
         return;
@@ -513,7 +586,17 @@
       // Fall back to Notification constructor if Service Worker showNotification is unavailable.
     }
     try {
-      new Notification(title, options);
+      const notif = new Notification(title, options);
+      notif.onclick = () => {
+        try {
+          window.focus?.();
+          const url = options?.data?.url;
+          if (url) window.open(url, '_blank', 'noopener,noreferrer');
+          notif.close?.();
+        } catch {
+          // ignore click errors
+        }
+      };
     } catch {
       // Ignore environments where window.Notification constructor is disallowed.
     }
@@ -595,6 +678,7 @@
               JSON.stringify({
                 ok: true,
                 lastChecked: payload.lastChecked || null,
+                doomsdayThemeUntil: payload.doomsdayThemeUntil || null,
                 openings: payload.openings || [],
               })
             );
@@ -603,7 +687,9 @@
           }
           render(payload, { fromNetwork: true });
           if (Number(payload.newAdded || 0) > 0 && Array.isArray(payload.newReleases)) {
-            handleNewReleasesDetected(payload.newReleases, { triggerLocalNotification: false });
+            handleNewReleasesDetected(payload.newReleases, {
+              triggerLocalNotification: !hasLocalPushSubscription,
+            });
           }
         } catch {
           // ignore malformed event payload
@@ -619,6 +705,13 @@
           // ignore malformed event payload
         }
       });
+      eventsSource.onerror = () => {
+        if (eventsSource && eventsSource.readyState === 2) {
+          eventsSource.close();
+          eventsSource = null;
+          setTimeout(connectEventsStream, 3000);
+        }
+      };
     } catch {
       eventsSource = null;
     }
@@ -641,6 +734,7 @@
             JSON.stringify({
               ok: true,
               lastChecked: result.lastChecked || null,
+              doomsdayThemeUntil: result.doomsdayThemeUntil || null,
               openings: result.openings,
             })
           );
@@ -655,7 +749,8 @@
         const added = Number(result.newAdded || 0);
         if (added > 0 && Array.isArray(result.newReleases) && result.newReleases.length > 0) {
           handleNewReleasesDetected(result.newReleases, {
-            triggerLocalNotification: Number(result.subscribedCount || 0) === 0,
+            triggerLocalNotification:
+              !hasLocalPushSubscription || Number(result.subscribedCount || 0) === 0,
           });
         } else {
           showToast(
@@ -702,6 +797,7 @@
       body: JSON.stringify(subscription),
     });
 
+    hasLocalPushSubscription = Boolean(subscription);
     return { supported: true, subscription };
   }
 
@@ -737,7 +833,11 @@
         showToast('Notification permission granted.');
       }
     } catch {
-      showToast('Could not complete push registration on this origin.');
+      if ('Notification' in window && Notification.permission === 'granted') {
+        showToast('Browser notifications enabled while this tracker is open.');
+      } else {
+        showToast('Could not complete push registration on this origin.');
+      }
     }
   }
 
@@ -765,13 +865,11 @@
       if (data.sent > 0) {
         showToast(`Test alert sent via Web Push (${data.sent} active device${data.sent > 1 ? 's' : ''})!`);
       } else if ('Notification' in window && Notification.permission === 'granted') {
-        const reg = await navigator.serviceWorker?.ready;
-        if (reg && reg.showNotification) {
-          await reg.showNotification(data.payload?.title || 'Karur Cinemas Test Alert', {
-            body: data.payload?.body || 'Push notifications are ready!',
-            icon: '/icons/icon-192.png',
-          });
-        }
+        await showBrowserNotification(data.payload?.title || 'Karur Cinemas Test Alert', {
+          body: data.payload?.body || 'Push notifications are ready!',
+          icon: '/icons/icon-192.png',
+          data: { url: data.payload?.url || WEBSITE_URL },
+        });
         showToast('Test alert displayed!');
       } else {
         showToast('Click "Enable Notifications" first to receive real Web Push alerts.');
@@ -832,7 +930,10 @@
       setTimeout(quickSync, 500);
     }
 
-    setInterval(fetchStatus, 30000);
+    setInterval(() => {
+      updateDoomsdayTheme(currentData.openings, currentData.doomsdayThemeUntil);
+      fetchStatus();
+    }, 30000);
   }
 
   init();

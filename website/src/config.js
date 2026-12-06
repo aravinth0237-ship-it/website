@@ -13,8 +13,9 @@ const THEATERS = [
   'Kavithalaya',
 ];
 
-const NORMAL_NEW_DURATION_MS = 48 * 60 * 60 * 1000; // 2 days (48 hours)
-const DOOMSDAY_NEW_DURATION_MS = 96 * 60 * 60 * 1000; // 4 days (96 hours)
+const NORMAL_NEW_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours in New Updates
+const DOOMSDAY_NEW_DURATION_MS = 48 * 60 * 60 * 1000; // 48 hours in New Updates (Avengers: Doomsday only)
+const DOOMSDAY_THEME_DURATION_MS = 150 * 60 * 60 * 1000; // 150 hours Doctor Doom green theme takeover
 const RECENT_FLICKER_GRACE_MS = 12 * 60 * 60 * 1000; // 12 hours anti-flicker window
 
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -210,6 +211,18 @@ function upsertScreenLink(map, entry) {
     return;
   }
 
+  if (
+    existing.bookingUrl !== WEBSITE_URL &&
+    bookingUrl !== WEBSITE_URL &&
+    existing.bookingUrl !== bookingUrl
+  ) {
+    const distinctKey = `${key}::${bookingUrl}`;
+    if (!map.has(distinctKey)) {
+      map.set(distinctKey, { theater: theater || screen, screen, bookingUrl });
+    }
+    return;
+  }
+
   const nextUrl = resolvePreferredBookingUrl(existing.bookingUrl, bookingUrl);
   const nextScreen = screen.length > existing.screen.length ? screen : existing.screen;
   const nextTheater = existing.theater || theater || nextScreen;
@@ -274,11 +287,34 @@ function normalizeScreenLinks(
   return Array.from(map.values());
 }
 
+/**
+ * Picks the most specific booking URL for a notification event, matching newly added theaters first.
+ * @param {object} movie
+ * @param {string[]} [addedTheaters]
+ * @returns {string}
+ */
+function resolveNotificationUrl(movie, addedTheaters = []) {
+  const links = Array.isArray(movie?.screenLinks) ? movie.screenLinks : [];
+  for (const theater of addedTheaters || []) {
+    const targetName = String(theater || '').trim().toLowerCase();
+    if (!targetName) continue;
+    const match = links.find(
+      (entry) =>
+        String(entry?.theater || '').trim().toLowerCase() === targetName &&
+        entry?.bookingUrl &&
+        entry.bookingUrl !== WEBSITE_URL
+    );
+    if (match) return match.bookingUrl;
+  }
+  return resolvePreferredBookingUrl(movie?.bookingUrl, movie?.link);
+}
+
 module.exports = {
   WEBSITE_URL,
   THEATERS,
   NORMAL_NEW_DURATION_MS,
   DOOMSDAY_NEW_DURATION_MS,
+  DOOMSDAY_THEME_DURATION_MS,
   RECENT_FLICKER_GRACE_MS,
   ROOT_DIR,
   DATA_DIR,
@@ -293,6 +329,7 @@ module.exports = {
   isGenericHomeUrl,
   normalizeBookingUrl,
   resolvePreferredBookingUrl,
+  resolveNotificationUrl,
   splitScreenSegments,
   normalizeScreenLinks,
 };

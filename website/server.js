@@ -1,7 +1,7 @@
 require('dotenv').config();
 const path = require('path');
 const express = require('express');
-const { STATE_FILE, WEBSITE_URL } = require('./src/config');
+const { STATE_FILE, WEBSITE_URL, resolveNotificationUrl } = require('./src/config');
 const { loadStateSync, saveState, loadSubscriptionsSync } = require('./src/stateStore');
 const { scanWebsite } = require('./src/scanner');
 const {
@@ -35,10 +35,33 @@ function createApp(options = {}) {
   }
   let activeScanPromise = null;
   let activePushPromise = null;
+  let activeDoomsdayThemeUntilMs = 0;
+  for (const item of state.openings || []) {
+    if (item && item.themeUntil) {
+      const parsed = Date.parse(item.themeUntil);
+      if (Number.isFinite(parsed) && parsed > activeDoomsdayThemeUntilMs) {
+        activeDoomsdayThemeUntilMs = parsed;
+      }
+    }
+  }
   const sseClients = new Set();
   let sseHeartbeatTimer = null;
 
   initPushService();
+
+  function syncDoomsdayThemeDeadline(openings, nowMs = nowFn()) {
+    for (const item of openings || []) {
+      if (item && item.themeUntil) {
+        const parsed = Date.parse(item.themeUntil);
+        if (Number.isFinite(parsed) && parsed > activeDoomsdayThemeUntilMs) {
+          activeDoomsdayThemeUntilMs = parsed;
+        }
+      }
+    }
+    if (activeDoomsdayThemeUntilMs <= nowMs) {
+      activeDoomsdayThemeUntilMs = 0;
+    }
+  }
 
   function buildStatusPayload(nowMs = nowFn()) {
     const prevOpenings = state.openings || [];
@@ -47,12 +70,17 @@ function createApp(options = {}) {
       state = { ...state, openings: activeOpenings };
       saveState(state, stateFile).catch(() => {});
     }
+    syncDoomsdayThemeDeadline(activeOpenings, nowMs);
     const freshOpenings = activeOpenings.map((item) =>
       refreshOpeningFlags(item, nowMs)
     );
     return {
       ok: true,
       lastChecked: state.lastChecked || null,
+      doomsdayThemeUntil:
+        activeDoomsdayThemeUntilMs > nowMs
+          ? new Date(activeDoomsdayThemeUntilMs).toISOString()
+          : null,
       openings: freshOpenings,
     };
   }
@@ -146,7 +174,7 @@ function createApp(options = {}) {
         title: event.movie?.title || 'Karur Cinemas Release',
         addedTheaters: Array.isArray(event.addedTheaters) ? [...event.addedTheaters] : [],
         isDoomsday: Boolean(event.isDoomsday),
-        bookingUrl: event.movie?.bookingUrl || event.movie?.link || WEBSITE_URL,
+        bookingUrl: resolveNotificationUrl(event.movie, event.addedTheaters) || WEBSITE_URL,
         detectedAt: event.movie?.detectedAt || state.lastChecked || '',
       }));
 
@@ -276,6 +304,7 @@ function createApp(options = {}) {
       return res.status(200).json({
         ok: true,
         lastChecked: result.state.lastChecked,
+        doomsdayThemeUntil: statusPayload.doomsdayThemeUntil || null,
         newAdded: result.newAdded,
         newReleases: result.newReleases || [],
         openings: statusPayload.openings,

@@ -295,8 +295,10 @@ async function scanWebsite(options = {}) {
         }
 
         const bookingUrl = item.bookingUrl || WEBSITE_URL;
+        const rawLinksForNorm =
+          item.theaters.length === 0 && theaters.length > 0 ? [] : item.screenLinks;
         const screenLinks = normalizeScreenLinks(
-          item.screenLinks,
+          rawLinksForNorm,
           theaters,
           item.screens,
           bookingUrl

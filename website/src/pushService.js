@@ -5,7 +5,7 @@ const {
   loadVapidSync,
   saveVapidSync,
 } = require('./stateStore');
-const { WEBSITE_URL, resolvePreferredBookingUrl } = require('./config');
+const { WEBSITE_URL, resolveNotificationUrl } = require('./config');
 
 let initialized = false;
 let cachedPublicKey = '';
@@ -107,7 +107,7 @@ async function notifyNewOpening({ movie, addedTheaters, isDoomsday }, options = 
   const theatersList =
     addedTheaters && addedTheaters.length > 0 ? addedTheaters : movie.theaters || [];
   const theaterText = theatersList.length > 0 ? theatersList.join(', ') : 'Karur Cinemas';
-  const targetUrl = resolvePreferredBookingUrl(movie?.bookingUrl, movie?.link);
+  const targetUrl = resolveNotificationUrl(movie, addedTheaters);
   const batchId = Date.now();
 
   if (isDoomsday) {
