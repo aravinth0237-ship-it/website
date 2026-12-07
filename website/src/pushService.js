@@ -98,12 +98,33 @@ async function sendNotificationToAll(payload, options = {}) {
   return { sent, failed, total: subscriptions.length };
 }
 
+function formatReleaseDateLabel(rawDate) {
+  if (!rawDate) return '';
+  const str = String(rawDate).trim();
+  const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const idx = Number(match[2]) - 1;
+    if (idx >= 0 && idx < 12) {
+      return `${months[idx]} ${Number(match[3])}, ${match[1]}`;
+    }
+  }
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime())
+    ? str
+    : parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 /**
- * Triggers Web Push notifications ONLY when a brand-new movie/theater enters New Updates:
- * - Avengers: Doomsday -> 5 separate urgent push notifications, 2 seconds apart.
+ * Triggers Web Push notifications ONLY when a brand-new movie/theater/Coming Soon update enters New Updates:
+ * - Avengers: Doomsday (tickets open) -> 5 separate urgent push notifications, 2 seconds apart.
+ * - Coming Soon added or updated -> 1 clean Coming Soon push notification.
  * - Normal new movies -> 1 clean push notification.
  */
-async function notifyNewOpening({ movie, addedTheaters, isDoomsday }, options = {}) {
+async function notifyNewOpening(
+  { movie, addedTheaters, isDoomsday, isComingSoon, eventType, updatedFields, releaseDate },
+  options = {}
+) {
   const theatersList =
     addedTheaters && addedTheaters.length > 0 ? addedTheaters : movie.theaters || [];
   const theaterText = theatersList.length > 0 ? theatersList.join(', ') : 'Karur Cinemas';
@@ -131,6 +152,44 @@ async function notifyNewOpening({ movie, addedTheaters, isDoomsday }, options = 
       }
     }
     return { count: 5, results };
+  }
+
+  const releaseLabel = formatReleaseDateLabel(releaseDate || movie?.releaseDate);
+  const soonMode =
+    eventType === 'coming-soon-added' ||
+    eventType === 'coming-soon-updated' ||
+    (Boolean(isComingSoon ?? movie?.isComingSoon) && theatersList.length === 0);
+
+  if (soonMode) {
+    const isUpdate = eventType === 'coming-soon-updated';
+    const fieldsList = Array.isArray(updatedFields) && updatedFields.length > 0 ? updatedFields.join(', ') : '';
+    const title = isUpdate
+      ? `🔔 Coming Soon Updated: ${movie.title}`
+      : `🗓️ Coming Soon: ${movie.title}`;
+    const parts = [];
+    if (isUpdate) {
+      parts.push(fieldsList ? `Updated ${fieldsList}` : 'Listing updated');
+    } else {
+      parts.push('Added to Coming Soon');
+    }
+    if (releaseLabel) {
+      parts.push(`Release: ${releaseLabel}`);
+    }
+    parts.push('Karur Cinemas');
+
+    const payload = {
+      title,
+      body: parts.join(' • '),
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag: `${isUpdate ? 'coming-soon-update' : 'coming-soon'}-${movie.id}-${batchId}`,
+      renotify: true,
+      requireInteraction: false,
+      urgent: false,
+      url: targetUrl,
+    };
+    const result = await sendNotificationToAll(payload, options);
+    return { count: 1, results: [result] };
   }
 
   const payload = {

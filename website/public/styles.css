@@ -245,6 +245,16 @@ html.theme-doomsday body {
   color: var(--badge-new-text);
 }
 
+.tab-btn.tab-has-soon:not(.active) {
+  border-color: rgba(168, 85, 247, 0.5);
+  color: var(--text-primary);
+}
+
+.tab-btn.tab-has-soon:not(.active) .tab-count {
+  background: rgba(126, 34, 206, 0.3);
+  color: #e9d5ff;
+}
+
 .tab-count {
   display: inline-flex;
   align-items: center;
@@ -358,6 +368,18 @@ html.theme-doomsday .badge-new {
   background: rgba(15, 23, 42, 0.8);
   color: #cbd5e1;
   border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.badge-soon {
+  background: rgba(88, 28, 135, 0.9);
+  color: #f3e8ff;
+  border: 1px solid rgba(192, 132, 252, 0.55);
+}
+
+.pill-soon {
+  border-color: rgba(192, 132, 252, 0.45);
+  color: #e9d5ff;
+  background: rgba(88, 28, 135, 0.28);
 }
 
 .card-body {

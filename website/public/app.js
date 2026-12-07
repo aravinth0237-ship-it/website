@@ -30,7 +30,7 @@
     emptyState: document.getElementById('empty-state'),
     countAll: document.getElementById('count-all'),
     countNew: document.getElementById('count-new'),
-    countLive: document.getElementById('count-live'),
+    countSoon: document.getElementById('count-soon'),
     tabButtons: Array.from(document.querySelectorAll('.tab-btn')),
     checkNowBtn: document.getElementById('check-now-btn'),
     enableNotificationsBtn: document.getElementById('enable-notifications-btn'),
@@ -73,6 +73,23 @@
       minute: '2-digit',
       second: '2-digit',
     });
+  }
+
+  function formatReleaseDate(rawDate) {
+    if (!rawDate) return '';
+    const str = String(rawDate).trim();
+    const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const idx = Number(match[2]) - 1;
+      if (idx >= 0 && idx < 12) {
+        return `${months[idx]} ${Number(match[3])}, ${match[1]}`;
+      }
+    }
+    const parsed = new Date(str);
+    return Number.isNaN(parsed.getTime())
+      ? str
+      : parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
   function formatRelativeTime(iso) {
@@ -166,7 +183,7 @@
 
   function filterOpenings(openings, tab) {
     if (tab === 'new') return openings.filter((item) => isItemNewActive(item));
-    if (tab === 'live') return openings.filter((item) => Boolean(item.isLive));
+    if (tab === 'soon') return openings.filter((item) => Boolean(item.isComingSoon));
     return openings;
   }
 
@@ -296,9 +313,27 @@
 
   function createMovieCard(item) {
     const isLive = Boolean(item.isLive);
+    const isComingSoon = Boolean(item.isComingSoon);
+    const hasOpenTickets =
+      item.hasOpenTickets !== undefined
+        ? Boolean(item.hasOpenTickets)
+        : !isComingSoon || (Array.isArray(item.theaters) && item.theaters.length > 0);
     const newActive = isItemNewActive(item);
     const doomsday = Boolean(item.isDoomsday || isDoomsdayTitle(item.title));
-    const screenEntries = getScreenEntries(item);
+    const releaseLabel = formatReleaseDate(item.releaseDate);
+    const isUnscheduledSoon =
+      isComingSoon &&
+      (!Array.isArray(item.theaters) || item.theaters.length === 0) &&
+      (!Array.isArray(item.screenLinks) || item.screenLinks.length === 0);
+    const screenEntries = isUnscheduledSoon
+      ? [
+          {
+            theater: releaseLabel ? `Release: ${releaseLabel}` : 'Coming Soon',
+            meta: 'View on karurcinemas.com',
+            bookingUrl: getBookingUrl(item),
+          },
+        ]
+      : getScreenEntries(item);
 
     const card = document.createElement('article');
     card.className = `movie-card${doomsday ? ' card-doomsday' : ''}${
@@ -321,16 +356,27 @@
     const badges = document.createElement('div');
     badges.className = 'card-badges';
 
-    if (item.isLive) {
-      const liveBadge = document.createElement('span');
-      liveBadge.className = 'badge badge-live';
-      liveBadge.textContent = 'Website Live';
-      badges.appendChild(liveBadge);
-    } else {
+    if (!item.isLive) {
       const archiveBadge = document.createElement('span');
       archiveBadge.className = 'badge badge-archive';
       archiveBadge.textContent = 'Archived';
       badges.appendChild(archiveBadge);
+    } else if (isComingSoon) {
+      const soonBadge = document.createElement('span');
+      soonBadge.className = 'badge badge-soon';
+      soonBadge.textContent = 'Coming Soon';
+      badges.appendChild(soonBadge);
+      if (hasOpenTickets) {
+        const liveBadge = document.createElement('span');
+        liveBadge.className = 'badge badge-live';
+        liveBadge.textContent = 'Tickets Open';
+        badges.appendChild(liveBadge);
+      }
+    } else {
+      const liveBadge = document.createElement('span');
+      liveBadge.className = 'badge badge-live';
+      liveBadge.textContent = 'Website Live';
+      badges.appendChild(liveBadge);
     }
 
     if (newActive) {
@@ -353,14 +399,20 @@
 
     const theatersRow = document.createElement('div');
     theatersRow.className = 'theaters-row';
-    const theaters = Array.isArray(item.theaters) && item.theaters.length > 0
+    const hasTheaters = Array.isArray(item.theaters) && item.theaters.length > 0;
+    const theaters = hasTheaters
       ? item.theaters
-      : ['Karur Cinemas'];
+      : isComingSoon
+        ? ['Coming Soon']
+        : ['Karur Cinemas'];
     const newTheaterSet = new Set(Array.isArray(item.newTheaters) ? item.newTheaters : []);
 
     for (const theater of theaters) {
       const pill = document.createElement('span');
-      pill.className = `theater-pill${newActive && newTheaterSet.has(theater) ? ' theater-new' : ''}`;
+      const isSoonPill = !hasTheaters && isComingSoon;
+      pill.className = `theater-pill${isSoonPill ? ' pill-soon' : ''}${
+        newActive && newTheaterSet.has(theater) ? ' theater-new' : ''
+      }`;
       pill.textContent = theater;
       theatersRow.appendChild(pill);
     }
@@ -371,6 +423,19 @@
       screenEl.className = 'screen-detail';
       screenEl.textContent = item.screens.join(' • ');
       body.appendChild(screenEl);
+    } else if (isComingSoon) {
+      const metaParts = [
+        releaseLabel ? `Release: ${releaseLabel}` : '',
+        item.language || '',
+        item.genre || '',
+        item.certificate || '',
+      ].filter(Boolean);
+      if (metaParts.length > 0) {
+        const soonDetailEl = document.createElement('p');
+        soonDetailEl.className = 'screen-detail';
+        soonDetailEl.textContent = metaParts.join(' • ');
+        body.appendChild(soonDetailEl);
+      }
     }
 
     const detectedEl = document.createElement('p');
@@ -474,15 +539,19 @@
     };
 
     const newCount = openings.filter((o) => isItemNewActive(o)).length;
-    const liveCount = openings.filter((o) => Boolean(o.isLive)).length;
+    const soonCount = openings.filter((o) => Boolean(o.isComingSoon)).length;
 
     if (dom.countAll) dom.countAll.textContent = String(openings.length);
     if (dom.countNew) dom.countNew.textContent = String(newCount);
-    if (dom.countLive) dom.countLive.textContent = String(liveCount);
+    if (dom.countSoon) dom.countSoon.textContent = String(soonCount);
 
     const newTabBtn = dom.tabButtons.find((btn) => btn.dataset.tab === 'new');
     if (newTabBtn) {
       newTabBtn.classList.toggle('tab-has-new', newCount > 0);
+    }
+    const soonTabBtn = dom.tabButtons.find((btn) => btn.dataset.tab === 'soon');
+    if (soonTabBtn) {
+      soonTabBtn.classList.toggle('tab-has-soon', soonCount > 0);
     }
 
     if (dom.lastCheckedText) {
@@ -501,9 +570,9 @@
       if (activeTab === 'new') {
         dom.emptyState.textContent =
           'No new movie releases detected yet. Monitoring live...';
-      } else if (activeTab === 'live') {
+      } else if (activeTab === 'soon') {
         dom.emptyState.textContent =
-          'No live listings currently detected on https://karurcinemas.com. Click Check Now to scan.';
+          'No coming soon movies listed yet on https://karurcinemas.com.';
       } else {
         dom.emptyState.textContent =
           'Baseline scan initialized. Movie openings from https://karurcinemas.com appear here automatically.';
@@ -605,7 +674,8 @@
   function triggerLocalReleaseNotification(release) {
     if (!release) return;
     const theatersList = Array.isArray(release.addedTheaters) ? release.addedTheaters : [];
-    const releaseKey = `${release.id || release.title || ''}::${theatersList.join(',')}::${release.detectedAt || ''}`;
+    const eventType = release.eventType || 'tickets-open';
+    const releaseKey = `${release.id || release.title || ''}::${eventType}::${theatersList.join(',')}::${release.detectedAt || ''}`;
     if (notifiedReleaseKeys.has(releaseKey)) return;
     notifiedReleaseKeys.add(releaseKey);
 
@@ -634,6 +704,44 @@
       return;
     }
 
+    const soonMode =
+      eventType === 'coming-soon-added' ||
+      eventType === 'coming-soon-updated' ||
+      (Boolean(release.isComingSoon) && theatersList.length === 0);
+
+    if (soonMode) {
+      const isUpdate = eventType === 'coming-soon-updated';
+      const releaseLabel = formatReleaseDate(release.releaseDate);
+      const fieldsList =
+        Array.isArray(release.updatedFields) && release.updatedFields.length > 0
+          ? release.updatedFields.join(', ')
+          : '';
+      const parts = [];
+      if (isUpdate) {
+        parts.push(fieldsList ? `Updated ${fieldsList}` : 'Listing updated');
+      } else {
+        parts.push('Added to Coming Soon');
+      }
+      if (releaseLabel) {
+        parts.push(`Release: ${releaseLabel}`);
+      }
+      parts.push('Karur Cinemas');
+
+      showBrowserNotification(
+        isUpdate ? `🔔 Coming Soon Updated: ${title}` : `🗓️ Coming Soon: ${title}`,
+        {
+          body: parts.join(' • '),
+          icon: '/icons/icon-192.png',
+          badge: '/icons/icon-192.png',
+          tag: `${isUpdate ? 'coming-soon-update' : 'coming-soon'}-${release.id || batchId}-${batchId}`,
+          renotify: true,
+          requireInteraction: false,
+          data: { url: targetUrl },
+        }
+      );
+      return;
+    }
+
     showBrowserNotification(`🎬 New Tickets Open: ${title}`, {
       body: `Now booking at ${theaterText} • Karur Cinemas`,
       icon: '/icons/icon-192.png',
@@ -652,7 +760,11 @@
         const theaters =
           Array.isArray(item.addedTheaters) && item.addedTheaters.length > 0
             ? ` (${item.addedTheaters.join(', ')})`
-            : '';
+            : item.eventType === 'coming-soon-updated'
+              ? ' (Coming Soon updated)'
+              : item.eventType === 'coming-soon-added' || item.isComingSoon
+                ? ' (Coming Soon)'
+                : '';
         return `${item.title || 'New Movie'}${theaters}`;
       })
       .join(' • ');

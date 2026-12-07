@@ -174,6 +174,10 @@ function createApp(options = {}) {
         title: event.movie?.title || 'Karur Cinemas Release',
         addedTheaters: Array.isArray(event.addedTheaters) ? [...event.addedTheaters] : [],
         isDoomsday: Boolean(event.isDoomsday),
+        isComingSoon: Boolean(event.isComingSoon ?? event.movie?.isComingSoon),
+        eventType: event.eventType || 'tickets-open',
+        updatedFields: Array.isArray(event.updatedFields) ? [...event.updatedFields] : [],
+        releaseDate: event.releaseDate || event.movie?.releaseDate || null,
         bookingUrl: resolveNotificationUrl(event.movie, event.addedTheaters) || WEBSITE_URL,
         detectedAt: event.movie?.detectedAt || state.lastChecked || '',
       }));
@@ -189,7 +193,10 @@ function createApp(options = {}) {
           '[PUSH TRIGGER]',
           new Date().toISOString(),
           'Sending push notifications for:',
-          newNotifications.map((n) => `${n.movie.title} (${(n.addedTheaters || []).join(', ')})`)
+          newNotifications.map(
+            (n) =>
+              `${n.movie.title} [${n.eventType || 'tickets-open'}] (${(n.addedTheaters || []).join(', ')})`
+          )
         );
         // Trigger push alerts once per newly added movie/theater without blocking HTTP response.
         activePushPromise = Promise.allSettled(

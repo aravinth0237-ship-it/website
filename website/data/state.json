@@ -1,5 +1,5 @@
 {
-  "lastChecked": "2026-12-07T07:49:57.051Z",
+  "lastChecked": "2026-12-07T08:11:11.114Z",
   "openings": [
     {
       "id": "makkal-kavalan",
@@ -21,7 +21,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/makkal-kavalan",
       "link": "https://karurcinemas.com/movies/makkal-kavalan",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T07:49:57.051Z",
+      "lastSeenAt": "2026-12-07T08:11:11.114Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -32,7 +32,15 @@
       "isDoomsday": false,
       "notifiedTheaters": [
         "Thinnappa"
-      ]
+      ],
+      "isDoomsdayThemeActive": false,
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": "",
+      "comingSoonSignature": ""
     },
     {
       "id": "vrushakarma",
@@ -54,7 +62,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/vrushakarma",
       "link": "https://karurcinemas.com/movies/vrushakarma",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T07:49:57.051Z",
+      "lastSeenAt": "2026-12-07T08:11:11.114Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -65,7 +73,15 @@
       "isDoomsday": false,
       "notifiedTheaters": [
         "Ellora"
-      ]
+      ],
+      "isDoomsdayThemeActive": false,
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": "",
+      "comingSoonSignature": ""
     },
     {
       "id": "appa-kutty",
@@ -87,7 +103,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/appa-kutty",
       "link": "https://karurcinemas.com/movies/appa-kutty",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T07:49:57.051Z",
+      "lastSeenAt": "2026-12-07T08:11:11.114Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -98,7 +114,15 @@
       "isDoomsday": false,
       "notifiedTheaters": [
         "PonAmutha"
-      ]
+      ],
+      "isDoomsdayThemeActive": false,
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": "",
+      "comingSoonSignature": ""
     },
     {
       "id": "train",
@@ -127,7 +151,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/train",
       "link": "https://karurcinemas.com/movies/train",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T07:49:57.051Z",
+      "lastSeenAt": "2026-12-07T08:11:11.114Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -140,7 +164,15 @@
       "notifiedTheaters": [
         "Kalaiarangam",
         "Thinnappa"
-      ]
+      ],
+      "isDoomsdayThemeActive": false,
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": "",
+      "comingSoonSignature": ""
     },
     {
       "id": "hello-kadhal",
@@ -169,7 +201,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/hello-kadhal",
       "link": "https://karurcinemas.com/movies/hello-kadhal",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T07:49:57.051Z",
+      "lastSeenAt": "2026-12-07T08:11:11.114Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -182,7 +214,15 @@
       "notifiedTheaters": [
         "Amutha",
         "Ajantha"
-      ]
+      ],
+      "isDoomsdayThemeActive": false,
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": "",
+      "comingSoonSignature": ""
     },
     {
       "id": "aot",
@@ -204,7 +244,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/aot",
       "link": "https://karurcinemas.com/movies/aot",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T07:49:57.051Z",
+      "lastSeenAt": "2026-12-07T08:11:11.114Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -215,7 +255,15 @@
       "isDoomsday": false,
       "notifiedTheaters": [
         "Kavithalaya"
-      ]
+      ],
+      "isDoomsdayThemeActive": false,
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-11-20",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": "",
+      "comingSoonSignature": ""
     },
     {
       "id": "ramayana-3d",
@@ -237,7 +285,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/ramayana-3d",
       "link": "https://karurcinemas.com/movies/ramayana-3d",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T07:49:57.051Z",
+      "lastSeenAt": "2026-12-07T08:11:11.114Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -248,13 +296,22 @@
       "isDoomsday": false,
       "notifiedTheaters": [
         "PonAmutha"
-      ]
+      ],
+      "isDoomsdayThemeActive": false,
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-11-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": "",
+      "comingSoonSignature": ""
     }
   ],
   "lastWebsiteMovies": [
     {
       "id": "makkal-kavalan",
       "title": "Makkal Kavalan",
+      "slug": "makkal-kavalan",
       "theaters": [
         "Thinnappa"
       ],
@@ -270,11 +327,18 @@
       ],
       "poster": "https://im-gc2h.karurcinemas.com/storage/docs/movies/posters/2026/12/2230636_20261207014505_ybn0rh.webp",
       "bookingUrl": "https://karurcinemas.com/movies/makkal-kavalan",
-      "link": "https://karurcinemas.com/movies/makkal-kavalan"
+      "link": "https://karurcinemas.com/movies/makkal-kavalan",
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": ""
     },
     {
       "id": "vrushakarma",
       "title": "Vrushakarma",
+      "slug": "vrushakarma",
       "theaters": [
         "Ellora"
       ],
@@ -290,11 +354,18 @@
       ],
       "poster": "https://im-gc2h.karurcinemas.com/storage/docs/movies/posters/2026/12/3107980_20261207011131_zrovif.webp",
       "bookingUrl": "https://karurcinemas.com/movies/vrushakarma",
-      "link": "https://karurcinemas.com/movies/vrushakarma"
+      "link": "https://karurcinemas.com/movies/vrushakarma",
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": ""
     },
     {
       "id": "appa-kutty",
       "title": "Appa Kutty",
+      "slug": "appa-kutty",
       "theaters": [
         "PonAmutha"
       ],
@@ -310,11 +381,18 @@
       ],
       "poster": "https://im-gc2h.karurcinemas.com/storage/docs/movies/posters/2026/12/3981936_20261207010641_xje2xw.webp",
       "bookingUrl": "https://karurcinemas.com/movies/appa-kutty",
-      "link": "https://karurcinemas.com/movies/appa-kutty"
+      "link": "https://karurcinemas.com/movies/appa-kutty",
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": ""
     },
     {
       "id": "train",
       "title": "Train",
+      "slug": "train",
       "theaters": [
         "Kalaiarangam",
         "Thinnappa"
@@ -337,11 +415,18 @@
       ],
       "poster": "https://im-gc2h.karurcinemas.com/storage/docs/movies/posters/2026/12/7231176_20261207010733_ebiqjx.webp",
       "bookingUrl": "https://karurcinemas.com/movies/train",
-      "link": "https://karurcinemas.com/movies/train"
+      "link": "https://karurcinemas.com/movies/train",
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": ""
     },
     {
       "id": "hello-kadhal",
       "title": "Hello Kadhal",
+      "slug": "hello-kadhal",
       "theaters": [
         "Amutha",
         "Ajantha"
@@ -364,11 +449,18 @@
       ],
       "poster": "https://im-gc2h.karurcinemas.com/storage/docs/movies/posters/2026/12/8452309_20261207010458_g1xbt9.webp",
       "bookingUrl": "https://karurcinemas.com/movies/hello-kadhal",
-      "link": "https://karurcinemas.com/movies/hello-kadhal"
+      "link": "https://karurcinemas.com/movies/hello-kadhal",
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-12-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": ""
     },
     {
       "id": "aot",
       "title": "AOT",
+      "slug": "aot",
       "theaters": [
         "Kavithalaya"
       ],
@@ -384,11 +476,18 @@
       ],
       "poster": "https://im-gc2h.karurcinemas.com/storage/docs/movies/posters/2026/12/6876855_20261207011426_jlvuiw.webp",
       "bookingUrl": "https://karurcinemas.com/movies/aot",
-      "link": "https://karurcinemas.com/movies/aot"
+      "link": "https://karurcinemas.com/movies/aot",
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-11-20",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": ""
     },
     {
       "id": "ramayana-3d",
       "title": "Ramayana 3D",
+      "slug": "ramayana-3d",
       "theaters": [
         "PonAmutha"
       ],
@@ -404,7 +503,13 @@
       ],
       "poster": "https://im-gc2h.karurcinemas.com/storage/docs/movies/posters/2026/12/3397851_20261207010843_bx9nwx.webp",
       "bookingUrl": "https://karurcinemas.com/movies/ramayana-3d",
-      "link": "https://karurcinemas.com/movies/ramayana-3d"
+      "link": "https://karurcinemas.com/movies/ramayana-3d",
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-11-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": ""
     }
   ]
 }
