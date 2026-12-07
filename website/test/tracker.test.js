@@ -380,13 +380,18 @@ test('Frontend UI & PWA files enforce 3-tab UI, zero Instagram/RSS, no Loading..
   assert.match(html, /Coming Soon/);
   assert.doesNotMatch(html, /Website Live/);
 
-  // Required push buttons & banner (Doomsday test alert removed; real Doomsday theme & Test Alert retained)
+  // Required push buttons & banner (clutter buttons like Test Alert, Sound, Search, Sort, Next scan, Live Radar Feed removed)
   const serverCode = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   assert.match(html, /Enable Notifications/);
-  assert.match(html, /Test Alert/);
-  assert.match(html, /id="test-alert-btn"/);
+  assert.doesNotMatch(
+    html,
+    /Test Alert|test-alert-btn|sound-toggle-btn|movie-search-input|sort-select|next-scan-text|Live Radar Feed|activity-panel|radar-strip|stat-movies|Movies Running|Active Screens|Scheduled Shows/
+  );
   assert.doesNotMatch(html, /Test Doomsday|test-doomsday-btn/);
-  assert.doesNotMatch(js, /\/api\/test-doomsday|test-doomsday-btn/);
+  assert.doesNotMatch(
+    js,
+    /\/api\/test-doomsday|test-doomsday-btn|badge-live|badge-new|next-show-line|showtime-chip|test-alert-btn|sound-toggle-btn|renderRadarStats|statMovies/
+  );
   assert.doesNotMatch(serverCode, /\/api\/test-doomsday/);
   assert.match(html, /🚨 AVENGERS: DOOMSDAY BOOKINGS LIVE IN KARUR! 🚨/);
   assert.match(css, /\.theme-doomsday/);
@@ -1251,7 +1256,7 @@ test('UI removes all 48-hour / 4-day window texts and displays clean New Updates
     'No new movie releases detected yet. Monitoring live...'
   );
 
-  // Now simulate a newly arrived movie -> immediately displays inside New Updates with clean New badge
+  // Now simulate a newly arrived movie -> displays inside New Updates with Detected time & highlighted theater
   apiOpenings = [
     ...apiOpenings,
     {
@@ -1275,8 +1280,9 @@ test('UI removes all 48-hour / 4-day window texts and displays clean New Updates
   assert.equal(newCards.length, 1);
   assert.equal(ids.get('empty-state').classList.contains('hidden'), true);
   assert.equal(ids.get('count-new').textContent, '1');
-  const badgeTexts = newCards[0].querySelectorAllByClass('badge-new').map((b) => b.textContent);
-  assert.deepEqual(badgeTexts, ['New']);
+  assert.equal(newCards[0].querySelectorAllByClass('badge-new').length, 0);
+  assert.equal(newCards[0].querySelectorAllByClass('badge-live').length, 0);
+  assert.match(newCards[0].querySelectorAllByClass('detected-time')[0].textContent, /^Detected:/);
 });
 
 test('Brand-new movie or theater added during scan immediately broadcasts to SSE New Updates and triggers push notification', async () => {
@@ -2470,7 +2476,7 @@ test('Frontend Coming Soon tab replaces Website Live, filters Coming Soon cards,
   assert.match(shownNotifications[0].options.body, /Updated release date/);
 });
 
-test('Advanced dashboard features: radar telemetry, theater filter, search/sort, showtime seat chips, price badge, and clean poster-wrap', async () => {
+test('Streamlined dashboard highlights rate and theater names, omits clutter controls, and auto-removes detected time after 24h', async () => {
   const futureShow1 = new Date(Date.now() + 45 * 60 * 1000).toISOString();
   const futureShow2 = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
 
@@ -2564,31 +2570,16 @@ test('Advanced dashboard features: radar telemetry, theater filter, search/sort,
     'doomsday-banner',
     'meta-theme-color',
     'last-checked-text',
-    'next-scan-text',
     'live-stream-pill',
     'live-stream-label',
-    'sound-toggle-btn',
-    'stat-movies',
-    'stat-movies-sub',
-    'stat-screens',
-    'stat-screens-sub',
-    'stat-shows',
-    'stat-shows-sub',
-    'stat-soon',
-    'stat-soon-sub',
     'cards-grid',
     'empty-state',
     'count-all',
     'count-new',
     'count-soon',
-    'movie-search-input',
-    'sort-select',
     'theater-filter-bar',
-    'activity-list',
-    'clear-activity-btn',
     'check-now-btn',
     'enable-notifications-btn',
-    'test-alert-btn',
     'toast-bar',
   ]) {
     ids.set(id, createElement('div'));
@@ -2687,6 +2678,7 @@ test('Advanced dashboard features: radar telemetry, theater filter, search/sort,
             detectedAt: '2026-12-07T06:00:00.000Z',
             isLive: true,
             isNew: false,
+            newUntil: new Date(Date.now() - 60000).toISOString(),
           },
         ],
       }),
@@ -2700,22 +2692,30 @@ test('Advanced dashboard features: radar telemetry, theater filter, search/sort,
   vm.runInNewContext(appCode, sandbox);
   await new Promise((resolve) => setTimeout(resolve, 25));
 
-  // Telemetry stats bar populated dynamically
-  assert.equal(ids.get('stat-movies').textContent, '2');
-  assert.equal(ids.get('stat-screens').textContent, '3 / 8');
-  assert.equal(ids.get('stat-shows').textContent, '45');
-  assert.equal(ids.get('stat-soon').textContent, '0');
-
-  // Card 1 shows clean poster-only wrap, price/language meta badge, next show countdown, and direct showtime seat chip
+  // Cards highlight Ticket Rate and Theater Name, remove Website Live / New / Next show / Showtime chips
   const cards = ids.get('cards-grid').querySelectorAllByClass('movie-card');
   assert.equal(cards.length, 2);
   const posterWrap = cards[0].querySelectorAllByClass('poster-wrap')[0];
   assert.equal(posterWrap.children.length, 1);
-  assert.equal(cards[0].querySelectorAllByClass('badge-meta')[0].textContent, 'Tamil • ₹180');
-  assert.match(cards[0].querySelectorAllByClass('next-show-line')[0].textContent, /^Next show:/);
-  const showChips = cards[0].querySelectorAllByClass('showtime-chip-open');
-  assert.equal(showChips.length, 1);
-  assert.equal(showChips[0].href, 'https://karurcinemas.com/showtimes/901/seats');
+  assert.equal(cards[0].querySelectorAllByClass('badge-live').length, 0);
+  assert.equal(cards[0].querySelectorAllByClass('badge-new').length, 0);
+  assert.equal(cards[0].querySelectorAllByClass('badge-meta').length, 0);
+  assert.equal(cards[0].querySelectorAllByClass('next-show-line').length, 0);
+  assert.equal(cards[0].querySelectorAllByClass('showtimes-strip').length, 0);
+  assert.equal(cards[0].querySelectorAllByClass('showtime-chip-open').length, 0);
+
+  assert.equal(cards[0].querySelectorAllByClass('rate-highlight')[0].textContent, 'Rate: ₹180');
+  assert.equal(cards[1].querySelectorAllByClass('rate-highlight')[0].textContent, 'Rate: ₹160–₹190');
+
+  const card1Theaters = cards[0]
+    .querySelectorAllByClass('theater-highlight')
+    .map((el) => el.textContent);
+  assert.deepEqual(card1Theaters, ['Kalaiarangam', 'Thinnappa']);
+
+  // Detected time shows while active (<24h) and is automatically removed after 24h window expires
+  assert.equal(cards[0].querySelectorAllByClass('detected-time').length, 1);
+  assert.match(cards[0].querySelectorAllByClass('detected-time')[0].textContent, /^Detected:/);
+  assert.equal(cards[1].querySelectorAllByClass('detected-time').length, 0);
 
   // Interactive theater filter narrows cards to Ellora only
   const theaterBtns = ids.get('theater-filter-bar').querySelectorAllByClass('theater-filter-btn');
@@ -2735,14 +2735,4 @@ test('Advanced dashboard features: radar telemetry, theater filter, search/sort,
     .find((b) => b.dataset.theater === 'Ellora')
     .click();
   assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 2);
-
-  // Search box filters by title/screen
-  const searchEl = ids.get('movie-search-input');
-  searchEl.value = 'Laser';
-  searchEl.dispatch('input', searchEl);
-  assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 1);
-  assert.equal(
-    ids.get('cards-grid').querySelectorAllByClass('movie-title')[0].textContent,
-    'Train'
-  );
 });
