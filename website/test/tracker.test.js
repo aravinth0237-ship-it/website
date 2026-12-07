@@ -900,11 +900,12 @@ test('Frontend public/app.js only navigates via theater boxes (not poster/card c
   assert.equal(btns1[0].querySelectorAllByClass('screen-btn-name')[0].textContent, 'Ellora');
   assert.equal(btns1[0].querySelectorAllByClass('screen-btn-meta')[0].textContent, '4K Dolby Atmos');
 
-  // Clicking poster, title, theater pill, or card background MUST NOT open the website
+  // Clicking poster, title, or card background MUST NOT open the website; duplicate theater-pill row is removed
+  assert.equal(card1.querySelectorAllByClass('theaters-row').length, 0);
+  assert.equal(card1.querySelectorAllByClass('theater-pill').length, 0);
   card1.querySelectorAllByClass('poster-img')[0].click();
   card1.querySelectorAllByClass('poster-wrap')[0].click();
   card1.querySelectorAllByClass('movie-title')[0].click();
-  card1.querySelectorAllByClass('theater-pill')[0].click();
   card1.click();
   btns1[0].click();
   assert.equal(openedUrls.length, 0);
@@ -2707,10 +2708,22 @@ test('Streamlined dashboard highlights rate and theater names, omits clutter con
   assert.equal(cards[0].querySelectorAllByClass('rate-highlight')[0].textContent, 'Rate: ₹180');
   assert.equal(cards[1].querySelectorAllByClass('rate-highlight')[0].textContent, 'Rate: ₹160–₹190');
 
-  const card1Theaters = cards[0]
-    .querySelectorAllByClass('theater-highlight')
+  // Rate badge appears BELOW movie title, and duplicate theater-pill row below title is removed
+  const card1Body = cards[0].querySelectorAllByClass('card-body')[0];
+  const titleIdx = card1Body.children.findIndex((el) =>
+    String(el.className || '').split(/\s+/).includes('movie-title')
+  );
+  const badgesIdx = card1Body.children.findIndex((el) =>
+    String(el.className || '').split(/\s+/).includes('card-badges')
+  );
+  assert.ok(titleIdx >= 0 && badgesIdx > titleIdx);
+  assert.equal(cards[0].querySelectorAllByClass('theaters-row').length, 0);
+  assert.equal(cards[0].querySelectorAllByClass('theater-pill').length, 0);
+
+  const card1FooterTheaters = cards[0]
+    .querySelectorAllByClass('screen-btn-name')
     .map((el) => el.textContent);
-  assert.deepEqual(card1Theaters, ['Kalaiarangam', 'Thinnappa']);
+  assert.deepEqual(card1FooterTheaters, ['Kalaiarangam', 'Thinnappa']);
 
   // Detected time shows while active (<24h) and is automatically removed after 24h window expires
   assert.equal(cards[0].querySelectorAllByClass('detected-time').length, 1);

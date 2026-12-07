@@ -407,6 +407,11 @@
     const body = document.createElement('div');
     body.className = 'card-body';
 
+    const titleEl = document.createElement('h2');
+    titleEl.className = 'movie-title';
+    titleEl.textContent = item.title || 'Karur Cinemas Release';
+    body.appendChild(titleEl);
+
     const badges = document.createElement('div');
     badges.className = 'card-badges';
 
@@ -432,32 +437,7 @@
 
     body.appendChild(badges);
 
-    const titleEl = document.createElement('h2');
-    titleEl.className = 'movie-title';
-    titleEl.textContent = item.title || 'Karur Cinemas Release';
-    body.appendChild(titleEl);
-
-    const theatersRow = document.createElement('div');
-    theatersRow.className = 'theaters-row';
     const hasTheaters = Array.isArray(item.theaters) && item.theaters.length > 0;
-    const theaters = hasTheaters
-      ? item.theaters
-      : isComingSoon
-        ? ['Coming Soon']
-        : ['Karur Cinemas'];
-    const newTheaterSet = new Set(Array.isArray(item.newTheaters) ? item.newTheaters : []);
-
-    for (const theater of theaters) {
-      const pill = document.createElement('span');
-      const isSoonPill = !hasTheaters && isComingSoon;
-      pill.className = `theater-pill${isSoonPill ? ' pill-soon' : ' theater-highlight'}${
-        newActive && newTheaterSet.has(theater) ? ' theater-new' : ''
-      }`;
-      pill.textContent = theater;
-      theatersRow.appendChild(pill);
-    }
-    body.appendChild(theatersRow);
-
     if (isComingSoon && !hasTheaters) {
       const metaParts = [
         releaseLabel ? `Release: ${releaseLabel}` : '',
@@ -487,6 +467,7 @@
     screenActions.className = `screen-actions ${
       screenEntries.length > 1 ? 'screen-actions-multi' : 'screen-actions-single'
     }`;
+    const newTheaterSet = new Set(Array.isArray(item.newTheaters) ? item.newTheaters : []);
 
     for (const entry of screenEntries) {
       const isNewScreen = isLive && newActive && newTheaterSet.has(entry.theater);
