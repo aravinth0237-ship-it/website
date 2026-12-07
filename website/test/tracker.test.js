@@ -16,7 +16,13 @@ const {
   isAvengersDoomsday,
 } = require('../src/config');
 const { loadStateSync } = require('../src/stateStore');
-const { parseOuterMoviesHtml, mergeMovieEntries, scanWebsite } = require('../src/scanner');
+const {
+  parseOuterMoviesHtml,
+  mergeMovieEntries,
+  scanWebsite,
+  decodeNuxtData,
+  parseNuxtRuntimeConfig,
+} = require('../src/scanner');
 const { readPosterWithAI, posterCache } = require('../src/posterOcr');
 const { applyScanResults } = require('../src/tracker');
 const { notifyNewOpening } = require('../src/pushService');
@@ -1764,4 +1770,282 @@ test('Notification targets newly added theater URL and Frontend enforces 150h Do
   assert.equal(docEl2.classList.contains('theme-doomsday'), false);
   assert.equal(ids.get('doomsday-banner').classList.contains('hidden'), true);
   assert.equal(ids.get('meta-theme-color').attributes.content, '#e50914');
+});
+
+test('Scanner supports updated Karur Cinemas Nuxt + Roftr API layout and extracts per-screen theaters accurately', async () => {
+  const NUXT_HTML = `<!DOCTYPE html>
+<html data-theme="velvet" lang="en">
+<head>
+  <title>Karur Cinemas — Book Tickets</title>
+  <script>window.__NUXT__={};window.__NUXT__.config={public:{apiBase:"https://api.karur.test/api/v1",imageBase:"https://img.karur.test",theme:"velvet"}}</script>
+</head>
+<body>
+  <div id="__nuxt">
+    <section class="booking" id="movies">
+      <div class="grid">
+        <article class="movie">
+          <a href="/movies/makkal-kavalan" class="poster">
+            <img src="https://img.karur.test/storage/posters/mkl.webp" alt="Makkal Kavalan">
+          </a>
+          <div class="info">
+            <h3>Makkal Kavalan</h3>
+            <a href="/movies/makkal-kavalan" class="book-btn">Book tickets →</a>
+          </div>
+        </article>
+        <article class="movie">
+          <a href="/movies/unscheduled-teaser" class="poster">
+            <img src="https://img.karur.test/storage/posters/soon.webp" alt="Unscheduled Teaser">
+            <span class="soon-badge">Coming soon</span>
+          </a>
+          <div class="info">
+            <h3>Unscheduled Teaser</h3>
+            <div class="soon-tag">In cinemas 25 Dec</div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </div>
+  <script type="application/json" id="__NUXT_DATA__">[["ShallowReactive",1],{"data":2,"state":5},{"hero-movies":3},{"now_showing":4,"upcoming":4},[],["Reactive",6],{"$smaintenanceMode":7},false]</script>
+</body>
+</html>`;
+
+  const parsedOuter = parseOuterMoviesHtml(NUXT_HTML);
+  assert.equal(parsedOuter.length, 1);
+  assert.equal(parsedOuter[0].title, 'Makkal Kavalan');
+  assert.equal(parsedOuter[0].bookingUrl, 'https://karurcinemas.com/movies/makkal-kavalan');
+
+  const cfg = parseNuxtRuntimeConfig(NUXT_HTML);
+  assert.equal(cfg.apiBase, 'https://api.karur.test/api/v1');
+  assert.equal(cfg.imageBase, 'https://img.karur.test');
+
+  const decoded = decodeNuxtData(
+    '[["ShallowReactive",1],{"data":2,"state":5},{"hero-movies":3},{"now_showing":4,"upcoming":-1},[],["Reactive",6],{"$smaintenanceMode":7},false]'
+  );
+  assert.equal(decoded.state.$smaintenanceMode, false);
+  assert.deepEqual(decoded.data['hero-movies'].now_showing, []);
+  assert.equal(decoded.data['hero-movies'].upcoming, undefined);
+
+  const requestedUrls = [];
+  const mockFetch = async (url) => {
+    requestedUrls.push(url);
+    if (url === WEBSITE_URL) {
+      return { ok: true, status: 200, text: async () => NUXT_HTML };
+    }
+    if (url === 'https://api.karur.test/api/v1/movies') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          now_showing: [
+            {
+              id: 101,
+              title: 'Appa Kutty',
+              slug: 'appa-kutty',
+              poster_url: '/storage/posters/akt.webp',
+              status: 'now_showing',
+              is_active: true,
+              online_enabled: true,
+              show_on_website: true,
+            },
+            {
+              id: 102,
+              title: 'Train',
+              slug: 'train',
+              poster_url: '/storage/posters/trn.webp',
+              status: 'now_showing',
+              is_active: true,
+              online_enabled: true,
+              show_on_website: true,
+            },
+            {
+              id: 103,
+              title: 'Offline Only Movie',
+              slug: 'offline-only',
+              poster_url: '/storage/posters/off.webp',
+              status: 'now_showing',
+              is_active: true,
+              online_enabled: false,
+              show_on_website: true,
+            },
+          ],
+          upcoming: [
+            {
+              id: 104,
+              title: 'Unscheduled Teaser',
+              slug: 'unscheduled-teaser',
+              poster_url: '/storage/posters/soon.webp',
+              status: 'upcoming',
+              is_active: true,
+              online_enabled: true,
+              show_on_website: true,
+              next_show_at: null,
+            },
+            {
+              id: 105,
+              title: 'Avengers: Doomsday',
+              slug: 'avengers-doomsday',
+              poster_url: '/storage/posters/doom.webp',
+              status: 'upcoming',
+              is_active: true,
+              online_enabled: true,
+              show_on_website: true,
+              next_show_at: '2026-12-18T10:00:00+05:30',
+            },
+          ],
+        }),
+      };
+    }
+    if (url === 'https://api.karur.test/api/v1/movies/appa-kutty/showtimes') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            id: 1,
+            start_time: '2026-12-07T14:30:00+05:30',
+            screen_name: 'Ponamutha Dolby Atmos',
+            cinema: { id: 3, name: 'Amutha Ponamutha', city: 'Karur' },
+            pricing: { Box: 190 },
+            online_status: 'open',
+            is_active: true,
+            is_past: false,
+            online_closed: false,
+          },
+          {
+            id: 2,
+            start_time: '2026-12-07T11:00:00+05:30',
+            screen_name: 'Ajantha 4K Dolby Atmos',
+            cinema: { id: 1, name: 'Ajantha Ellora', city: 'Karur' },
+            pricing: { Box: 190 },
+            online_status: 'open',
+            is_active: true,
+            is_past: true,
+            online_closed: true,
+          },
+        ],
+      };
+    }
+    if (url === 'https://api.karur.test/api/v1/movies/train/showtimes') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            id: 3,
+            start_time: '2026-12-07T14:30:00+05:30',
+            screen_name: 'Kalaiarangam 4K',
+            cinema: { id: 4, name: 'Kalaiarangam Kavithalaya', city: 'Karur' },
+            pricing: { Box: 180 },
+            online_status: 'open',
+            is_active: true,
+            is_past: false,
+            online_closed: false,
+          },
+          {
+            id: 4,
+            start_time: '2026-12-07T14:30:00+05:30',
+            screen_name: 'Thinnappa Screen-2 RGB Laser Atmos',
+            cinema: { id: 2, name: 'Thinnappa', city: 'Karur' },
+            pricing: { 'First Class': 180 },
+            online_status: 'open',
+            is_active: true,
+            is_past: false,
+            online_closed: false,
+          },
+        ],
+      };
+    }
+    if (url === 'https://api.karur.test/api/v1/movies/avengers-doomsday/showtimes') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            id: 5,
+            start_time: '2026-12-18T10:00:00+05:30',
+            screen_name: 'Thinnappa Screen-1 4K Dolby Atmos',
+            cinema: { id: 2, name: 'Thinnappa', city: 'Karur' },
+            pricing: { 'First Class': 220 },
+            online_status: 'open',
+            is_active: true,
+            is_past: false,
+            online_closed: false,
+          },
+        ],
+      };
+    }
+    return { ok: false, status: 404 };
+  };
+
+  const result = await scanWebsite({ fetchImpl: mockFetch });
+  assert.equal(result.ok, true);
+  assert.equal(result.movies.length, 3);
+  assert.ok(!requestedUrls.includes('https://api.karur.test/api/v1/movies/unscheduled-teaser/showtimes'));
+  assert.ok(!requestedUrls.includes('https://api.karur.test/api/v1/movies/offline-only/showtimes'));
+
+  const appa = result.movies.find((m) => m.title === 'Appa Kutty');
+  assert.deepEqual(appa.theaters, ['PonAmutha']); // Never falsely adds Amutha from cinema.name or past Ajantha show
+  assert.deepEqual(appa.screens, ['Ponamutha Dolby Atmos']);
+  assert.equal(appa.poster, 'https://img.karur.test/storage/posters/akt.webp');
+  assert.equal(appa.bookingUrl, 'https://karurcinemas.com/movies/appa-kutty');
+
+  const train = result.movies.find((m) => m.title === 'Train');
+  assert.deepEqual(train.theaters, ['Kalaiarangam', 'Thinnappa']);
+  assert.deepEqual(train.screens, ['Kalaiarangam 4K', 'Thinnappa Screen-2 RGB Laser Atmos']);
+  assert.equal(train.screenLinks.length, 2);
+  assert.equal(train.screenLinks[0].theater, 'Kalaiarangam');
+  assert.equal(train.screenLinks[1].theater, 'Thinnappa');
+
+  const doom = result.movies.find((m) => m.title === 'Avengers: Doomsday');
+  assert.ok(doom);
+  assert.deepEqual(doom.theaters, ['Thinnappa']);
+  assert.equal(doom.bookingUrl, 'https://karurcinemas.com/movies/avengers-doomsday');
+});
+
+test('Scanner protects live state during Nuxt maintenance mode and transient showtime API errors, and server sets Referrer-Policy: no-referrer', async () => {
+  const MAINT_HTML = `<!DOCTYPE html><html data-theme="velvet" lang="en"><head><title>Karur Cinemas</title></head><body><div id="__nuxt"><div class="maintenance-page"><div class="maintenance-card"><h1>Under Maintenance</h1><p>We will be back shortly. Please check again later.</p></div></div></div></body></html>`;
+  const maintRes = await scanWebsite({
+    fetchImpl: async () => ({ ok: true, status: 200, text: async () => MAINT_HTML }),
+  });
+  assert.equal(maintRes.ok, false);
+  assert.match(maintRes.error, /maintenance/i);
+
+  const NUXT_HTML = `<!DOCTYPE html><html><head><script>window.__NUXT__={config:{public:{apiBase:"https://api.karur.test/api/v1",imageBase:"https://img.karur.test"}}}</script></head><body><div id="__nuxt"></div></body></html>`;
+  const transientRes = await scanWebsite({
+    fetchImpl: async (url) => {
+      if (url === WEBSITE_URL) return { ok: true, status: 200, text: async () => NUXT_HTML };
+      if (url === 'https://api.karur.test/api/v1/movies') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            now_showing: [{ id: 1, title: 'Train', slug: 'train', is_active: true, online_enabled: true }],
+            upcoming: [],
+          }),
+        };
+      }
+      return { ok: false, status: 503 };
+    },
+  });
+  assert.equal(transientRes.ok, false);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-ref-policy-'));
+  const stateFile = path.join(tmpDir, 'state.json');
+  const appBundle = createApp({
+    stateFile,
+    scanWebsite: async () => ({ ok: true, movies: [] }),
+    notifyNewOpening: async () => ({ count: 0 }),
+  });
+  const server = http.createServer(appBundle.app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const homeRes = await fetch(`http://127.0.0.1:${port}/`);
+    assert.equal(homeRes.status, 200);
+    assert.equal(homeRes.headers.get('referrer-policy'), 'no-referrer');
+  } finally {
+    appBundle.clearTimers();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

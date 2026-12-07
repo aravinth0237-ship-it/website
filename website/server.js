@@ -360,6 +360,7 @@ function createApp(options = {}) {
   app.use(
     express.static(path.join(__dirname, 'public'), {
       setHeaders: (res, filePath) => {
+        res.setHeader('Referrer-Policy', 'no-referrer');
         if (filePath.endsWith('sw.js') || filePath.endsWith('manifest.json')) {
           res.setHeader('Cache-Control', 'no-cache');
         }
@@ -368,6 +369,7 @@ function createApp(options = {}) {
   );
 
   app.get('*', (req, res) => {
+    res.setHeader('Referrer-Policy', 'no-referrer');
     res.sendFile(path.join(__dirname, 'public', 'index.html'));
   });
 

@@ -12,6 +12,9 @@ const {
 } = require('./config');
 const { readPosterWithAI } = require('./posterOcr');
 
+const DEFAULT_NUXT_API_BASE = 'https://ap-jaqp.karurcinemas.com/api/v1';
+const DEFAULT_NUXT_IMAGE_BASE = 'https://im-gc2h.karurcinemas.com';
+
 const PLACEHOLDER_TITLES = new Set([
   'movie',
   'movies',
@@ -36,6 +39,165 @@ function resolveUrl(rawUrl, baseUrl = WEBSITE_URL) {
   } catch {
     return String(rawUrl).trim();
   }
+}
+
+function parseNuxtRuntimeConfig(html) {
+  const source = String(html || '');
+  const apiMatch = source.match(/apiBase["']?\s*:\s*["']([^"']+)["']/);
+  const imgMatch = source.match(/imageBase["']?\s*:\s*["']([^"']+)["']/);
+  const rawApiBase = apiMatch ? apiMatch[1].trim() : '';
+  const rawImageBase = imgMatch ? imgMatch[1].trim() : '';
+
+  const apiBase = rawApiBase
+    ? resolveUrl(rawApiBase, WEBSITE_URL).replace(/\/+$/, '')
+    : '';
+  const imageBase = rawImageBase
+    ? resolveUrl(rawImageBase, WEBSITE_URL).replace(/\/+$/, '')
+    : apiBase
+      ? apiBase.replace(/\/api\/v1\/?$/i, '').replace(/\/+$/, '')
+      : '';
+
+  return { apiBase, imageBase };
+}
+
+function decodeNuxtData(rawJson) {
+  if (!rawJson) return null;
+  let arr;
+  try {
+    arr = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(arr) || arr.length === 0) return null;
+
+  function resolveValue(val, seen = new Set()) {
+    if (Array.isArray(val)) {
+      if (typeof val[0] === 'string') {
+        const tag = val[0];
+        if (tag === 'EmptyRef') return null;
+        if (tag === 'ShallowReactive' || tag === 'Reactive' || tag === 'Ref') {
+          return resolveIndex(val[1], seen);
+        }
+        if (tag === 'Set') {
+          return val.slice(1).map((idx) => (typeof idx === 'number' ? resolveIndex(idx, seen) : idx));
+        }
+        if (tag === 'Date') {
+          return val[1] ?? null;
+        }
+      }
+      return val.map((item) => (typeof item === 'number' ? resolveIndex(item, seen) : item));
+    }
+
+    if (val && typeof val === 'object') {
+      const out = {};
+      for (const [k, v] of Object.entries(val)) {
+        out[k] = typeof v === 'number' ? resolveIndex(v, seen) : v;
+      }
+      return out;
+    }
+
+    return val;
+  }
+
+  function resolveIndex(idx, seen = new Set()) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= arr.length) return undefined;
+    if (seen.has(idx)) return undefined;
+    const raw = arr[idx];
+    if (raw === null || typeof raw !== 'object') return raw;
+    const nextSeen = new Set(seen);
+    nextSeen.add(idx);
+    return resolveValue(raw, nextSeen);
+  }
+
+  return resolveIndex(0);
+}
+
+function isNewNuxtSiteHtml(html, $) {
+  const hasLegacy = $('.movie-container, .movie-preview, .film-card').length > 0;
+  if (hasLegacy) return false;
+  return (
+    $('#__NUXT_DATA__').length > 0 ||
+    $('#__nuxt').length > 0 ||
+    /window\.__NUXT__/i.test(String(html || '')) ||
+    $('section.booking article.movie, .grid article.movie').length > 0
+  );
+}
+
+function isMaintenanceMode($, nuxtPayload) {
+  if (nuxtPayload?.state?.['$smaintenanceMode'] === true) return true;
+  if ($('.maintenance-page').length > 0) return true;
+  return false;
+}
+
+function resolvePosterUrl(rawPoster, imageBase = DEFAULT_NUXT_IMAGE_BASE) {
+  const trimmed = String(rawPoster || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const base = (imageBase || DEFAULT_NUXT_IMAGE_BASE).replace(/\/+$/, '') + '/';
+  return resolveUrl(trimmed, base);
+}
+
+function hasAvailableTicketClass(showtime) {
+  const pricing = showtime?.pricing;
+  if (!pricing || typeof pricing !== 'object') return true;
+  const keys = Object.keys(pricing);
+  if (keys.length === 0) return true;
+  const classStatus = showtime?.class_online_status || {};
+  return keys.some((cls) => classStatus[cls] !== false);
+}
+
+function selectActiveShowtimesForMovie(showtimes, allowPastFallback = false) {
+  const list = Array.isArray(showtimes) ? showtimes : [];
+  const valid = list.filter(
+    (s) => s && s.is_active !== false && String(s.online_status || '').toLowerCase() !== 'closed'
+  );
+  if (valid.length === 0) return [];
+
+  const bookable = valid.filter(
+    (s) => !s.is_past && !s.online_closed && hasAvailableTicketClass(s)
+  );
+  const futureActive = valid.filter((s) => !s.is_past);
+
+  if (!allowPastFallback) {
+    // Upcoming movies only become live once at least one online-bookable showtime exists.
+    return bookable.length > 0 ? futureActive : [];
+  }
+
+  if (futureActive.length > 0) return futureActive;
+
+  // Late-night fallback: keep only the latest scheduled date so old screens never reappear.
+  let latestDate = '';
+  for (const s of valid) {
+    const d = typeof s.start_time === 'string' ? s.start_time.slice(0, 10) : '';
+    if (d && d > latestDate) latestDate = d;
+  }
+  return latestDate ? valid.filter((s) => String(s.start_time || '').startsWith(latestDate)) : valid;
+}
+
+function extractShowtimeScreenInfo(showtime) {
+  const rawScreen = String(showtime?.screen_name || showtime?.screen?.name || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const cinemaName = String(showtime?.cinema?.name || showtime?.cinema_name || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const fromScreen = extractTheaterNames(rawScreen);
+  let theaters = fromScreen;
+  if (theaters.length === 0 && cinemaName) {
+    const fromCinema = extractTheaterNames(cinemaName);
+    if (fromCinema.length === 1) {
+      theaters = fromCinema;
+    }
+  }
+
+  const screen = rawScreen || cinemaName;
+  const canonicalTheater = theaters[0] || '';
+  return {
+    screen,
+    theaters: canonicalTheater ? [canonicalTheater] : screen ? [screen] : [],
+    canonicalTheater: canonicalTheater || screen,
+  };
 }
 
 function extractCardBookingUrl($, node) {
@@ -79,19 +241,102 @@ function extractCardBookingUrl($, node) {
   return normalizeBookingUrl(wrapperHref, WEBSITE_URL) || WEBSITE_URL;
 }
 
+function parseNewNuxtOuterHtml($, html) {
+  const { imageBase } = parseNuxtRuntimeConfig(html);
+  const effectiveImageBase = imageBase || DEFAULT_NUXT_IMAGE_BASE;
+  const rawItems = [];
+
+  const cards = $('section.booking article.movie, .grid article.movie, article.movie');
+  cards.each((_, el) => {
+    const node = $(el);
+    const bookAnchor = node.find('a.book-btn[href]').first();
+    const isSoonOnly =
+      bookAnchor.length === 0 &&
+      (node.find('.soon-tag, .soon-badge').length > 0 ||
+        /\bcoming\s+soon\b|\bin\s+cinemas\b/i.test(node.text()));
+    if (isSoonOnly) return;
+
+    const img = node.find('.poster img, img').first();
+    const rawPoster = img.attr('src') || img.attr('data-src') || '';
+    const poster = resolvePosterUrl(rawPoster, effectiveImageBase);
+
+    const h3Text = node.find('h3, h2').first().text().trim();
+    const imgAlt = (img.attr('alt') || '').trim();
+    const title = !isPlaceholderTitle(h3Text) ? h3Text : imgAlt;
+    const bookingUrl = extractCardBookingUrl($, node);
+    const slugMatch = bookingUrl.match(/\/movies\/([^/?#]+)/i);
+    const slug = slugMatch ? decodeURIComponent(slugMatch[1]) : '';
+
+    if (title || poster) {
+      rawItems.push({
+        title: title.trim(),
+        slug,
+        screenText: '',
+        screens: [],
+        theaters: [],
+        poster,
+        bookingUrl,
+        screenLinks: [],
+      });
+    }
+  });
+
+  if (rawItems.length > 0) {
+    return rawItems;
+  }
+
+  const nuxtRaw = $('#__NUXT_DATA__').html();
+  const nuxtPayload = decodeNuxtData(nuxtRaw);
+  const moviesBucket = nuxtPayload?.data?.['hero-movies'] || nuxtPayload?.data?.['home-movies'];
+  if (!moviesBucket) return rawItems;
+
+  const nowShowing = Array.isArray(moviesBucket.now_showing) ? moviesBucket.now_showing : [];
+  const upcoming = Array.isArray(moviesBucket.upcoming) ? moviesBucket.upcoming : [];
+  const seenSlugs = new Set();
+
+  for (const movie of [...nowShowing, ...upcoming.filter((m) => m && (m.next_show_at || m.on_date))]) {
+    if (!movie || movie.is_active === false || movie.show_on_website === false || movie.deleted_at) {
+      continue;
+    }
+    if (movie.online_enabled === false) continue;
+    const slug = String(movie.slug || '').trim();
+    const title = String(movie.title || '').trim();
+    const key = slug || normalizeMovieKey(title);
+    if (!key || seenSlugs.has(key)) continue;
+    seenSlugs.add(key);
+
+    rawItems.push({
+      title,
+      slug,
+      screenText: '',
+      screens: [],
+      theaters: [],
+      poster: resolvePosterUrl(movie.poster_url || movie.poster, effectiveImageBase),
+      bookingUrl: slug ? resolveUrl(`/movies/${encodeURIComponent(slug)}`, WEBSITE_URL) : WEBSITE_URL,
+      screenLinks: [],
+    });
+  }
+
+  return rawItems;
+}
+
 /**
  * Extracts raw movie card descriptors from outer Karur Cinemas landing page HTML.
- * Never crawls inner booking pages.
+ * Supports both legacy `.movie-container` markup and the new Nuxt landing page.
  * @param {string} html
- * @returns {Array<{ title: string, screenText: string, screens: string[], theaters: string[], poster: string, bookingUrl: string, screenLinks: Array<{ theater: string, screen: string, bookingUrl: string }> }>}
+ * @returns {Array<{ title: string, slug?: string, screenText: string, screens: string[], theaters: string[], poster: string, bookingUrl: string, screenLinks: Array<{ theater: string, screen: string, bookingUrl: string }> }>}
  */
 function parseOuterMoviesHtml(html) {
   const $ = cheerio.load(html);
   const cards = $('.movie-container');
-  const rawItems = [];
+  const legacyElements = cards.length > 0 ? cards : $('.movie-preview, .film-card');
 
-  const elements = cards.length > 0 ? cards : $('.movie-preview, .film-card');
-  elements.each((_, el) => {
+  if (legacyElements.length === 0 && isNewNuxtSiteHtml(html, $)) {
+    return parseNewNuxtOuterHtml($, html);
+  }
+
+  const rawItems = [];
+  legacyElements.each((_, el) => {
     const node = $(el);
     const img = node.find('.film-img img, img').first();
     const rawPoster = img.attr('src') || img.attr('data-src') || '';
@@ -140,6 +385,201 @@ function parseOuterMoviesHtml(html) {
   });
 
   return rawItems;
+}
+
+async function fetchJsonWithRetry(url, fetchImpl, signal, retries = 1) {
+  const apiHeaders = {
+    ...BROWSER_HEADERS,
+    Accept: 'application/json, text/plain, */*',
+  };
+
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      const res = await fetchImpl(url, {
+        method: 'GET',
+        headers: apiHeaders,
+        redirect: 'follow',
+        signal,
+      });
+
+      if (res.status === 404) {
+        return { ok: false, status: 404, notFound: true, error: 'HTTP 404' };
+      }
+
+      if (!res.ok) {
+        if (attempt < retries && res.status >= 500 && !signal?.aborted) {
+          await new Promise((r) => setTimeout(r, 250));
+          continue;
+        }
+        return { ok: false, status: res.status, error: `HTTP ${res.status}` };
+      }
+
+      let data = null;
+      if (typeof res.json === 'function') {
+        data = await res.json();
+      } else if (typeof res.text === 'function') {
+        const rawText = await res.text();
+        data = rawText ? JSON.parse(rawText) : null;
+      }
+
+      return { ok: true, status: res.status, data };
+    } catch (err) {
+      if (signal?.aborted || attempt >= retries) {
+        return { ok: false, status: 0, error: err?.message || 'API request failed' };
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  return { ok: false, status: 0, error: 'API request failed' };
+}
+
+async function scanNewNuxtWebsite({ html, $, fetchImpl, ocrRunner, signal, fetchedAt, options }) {
+  const { apiBase, imageBase } = parseNuxtRuntimeConfig(html);
+  const nuxtPayload = decodeNuxtData($('#__NUXT_DATA__').html());
+
+  if (isMaintenanceMode($, nuxtPayload)) {
+    console.warn('[SCANNER ERROR]', new Date().toISOString(), 'Karur Cinemas website is in maintenance mode');
+    return { ok: false, error: 'Website in maintenance mode', movies: [], fetchedAt };
+  }
+
+  const effectiveApiBase = apiBase || DEFAULT_NUXT_API_BASE;
+  const effectiveImageBase = imageBase || DEFAULT_NUXT_IMAGE_BASE;
+
+  const moviesUrl = `${effectiveApiBase}/movies`;
+  console.log('[SCANNER NUXT]', new Date().toISOString(), 'Fetching movies API:', moviesUrl);
+  const moviesRes = await fetchJsonWithRetry(moviesUrl, fetchImpl, signal, 1);
+
+  if (!moviesRes.ok || !moviesRes.data || typeof moviesRes.data !== 'object') {
+    console.warn('[SCANNER ERROR]', new Date().toISOString(), 'Failed to fetch Nuxt movies API:', moviesRes.error);
+    return { ok: false, error: moviesRes.error || 'Failed to fetch movies API', movies: [], fetchedAt };
+  }
+
+  const payload = moviesRes.data;
+  const nowShowingList = Array.isArray(payload.now_showing) ? payload.now_showing : [];
+  const upcomingList = Array.isArray(payload.upcoming) ? payload.upcoming : [];
+
+  const isEligible = (m) =>
+    Boolean(m) &&
+    m.is_active !== false &&
+    m.show_on_website !== false &&
+    !m.deleted_at &&
+    m.online_enabled !== false &&
+    Boolean(m.slug || m.title);
+
+  const candidateMap = new Map();
+  for (const movie of nowShowingList) {
+    if (!isEligible(movie)) continue;
+    const slug = String(movie.slug || '').trim();
+    const key = slug || normalizeMovieKey(movie.title);
+    if (!key || candidateMap.has(key)) continue;
+    candidateMap.set(key, { movie, inNowShowing: true });
+  }
+
+  for (const movie of upcomingList) {
+    if (!isEligible(movie)) continue;
+    if (!movie.next_show_at && !movie.on_date) continue;
+    const slug = String(movie.slug || '').trim();
+    const key = slug || normalizeMovieKey(movie.title);
+    if (!key || candidateMap.has(key)) continue;
+    candidateMap.set(key, { movie, inNowShowing: false });
+  }
+
+  const candidates = Array.from(candidateMap.values());
+  if (candidates.length === 0) {
+    console.log('[SCANNER RESULT]', new Date().toISOString(), '0 bookable movies found on', WEBSITE_URL);
+    return { ok: true, movies: [], fetchedAt };
+  }
+
+  let showtimesError = null;
+  const enriched = await Promise.all(
+    candidates.map(async ({ movie, inNowShowing }) => {
+      const slug = String(movie.slug || '').trim();
+      let title = String(movie.title || '').trim();
+      const poster = resolvePosterUrl(movie.poster_url || movie.poster || '', effectiveImageBase);
+      const bookingUrl = slug
+        ? resolveUrl(`/movies/${encodeURIComponent(slug)}`, WEBSITE_URL)
+        : WEBSITE_URL;
+
+      let rawShows = [];
+      if (slug) {
+        const showtimesUrl = `${effectiveApiBase}/movies/${encodeURIComponent(slug)}/showtimes`;
+        const stRes = await fetchJsonWithRetry(showtimesUrl, fetchImpl, signal, 1);
+        if (!stRes.ok && !stRes.notFound) {
+          showtimesError = showtimesError || `Showtimes API error (${stRes.error}) for ${slug}`;
+          return null;
+        }
+        if (stRes.ok) {
+          rawShows = Array.isArray(stRes.data)
+            ? stRes.data
+            : Array.isArray(stRes.data?.showtimes)
+              ? stRes.data.showtimes
+              : Array.isArray(stRes.data?.data)
+                ? stRes.data.data
+                : [];
+        }
+      }
+
+      const activeShows = selectActiveShowtimesForMovie(rawShows, inNowShowing);
+      if (activeShows.length === 0) {
+        return null;
+      }
+
+      const screens = [];
+      const theaters = [];
+      const rawScreenLinks = [];
+
+      for (const show of activeShows) {
+        const info = extractShowtimeScreenInfo(show);
+        for (const t of info.theaters) {
+          if (!theaters.includes(t)) theaters.push(t);
+        }
+        if (info.screen && !screens.includes(info.screen)) {
+          screens.push(info.screen);
+        }
+        if (info.canonicalTheater || info.screen) {
+          rawScreenLinks.push({
+            theater: info.canonicalTheater,
+            screen: info.screen || info.canonicalTheater,
+            bookingUrl,
+          });
+        }
+      }
+
+      if (isPlaceholderTitle(title) && poster) {
+        console.log('[SCANNER OCR]', new Date().toISOString(), 'Running parallel Gemini/Groq/OCR.space on poster:', poster);
+        const ocrResult = await ocrRunner(poster, options);
+        if (ocrResult) {
+          if (isPlaceholderTitle(title) && ocrResult.title) {
+            title = ocrResult.title;
+          }
+          for (const t of ocrResult.theaters || []) {
+            if (!theaters.includes(t)) theaters.push(t);
+          }
+        }
+      }
+
+      const screenLinks = normalizeScreenLinks(rawScreenLinks, theaters, screens, bookingUrl);
+
+      return {
+        title: title || 'Karur Cinemas Release',
+        screenText: screens.join(', '),
+        screens,
+        theaters,
+        poster,
+        bookingUrl,
+        screenLinks,
+      };
+    })
+  );
+
+  if (showtimesError) {
+    console.warn('[SCANNER ERROR]', new Date().toISOString(), showtimesError);
+    return { ok: false, error: showtimesError, movies: [], fetchedAt };
+  }
+
+  const movies = mergeMovieEntries(enriched.filter(Boolean));
+  console.log('[SCANNER RESULT]', new Date().toISOString(), movies.length, 'movies found on', WEBSITE_URL);
+  return { ok: true, movies, fetchedAt };
 }
 
 /**
@@ -224,8 +664,9 @@ function mergeMovieEntries(items) {
 }
 
 /**
- * Fetches ONLY the outer landing page (https://karurcinemas.com) with browser User-Agent headers,
- * parses outer movie entries, and runs the 3 parallel AI/OCR engines via Promise.any whenever needed.
+ * Fetches Karur Cinemas (https://karurcinemas.com) with browser User-Agent headers.
+ * Automatically handles both the new Nuxt + Roftr API architecture and legacy outer movie cards,
+ * running the 3 parallel AI/OCR engines via Promise.any whenever needed.
  * @param {object} [options]
  */
 async function scanWebsite(options = {}) {
@@ -234,7 +675,7 @@ async function scanWebsite(options = {}) {
   const fetchedAt = new Date().toISOString();
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 15000);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 20000);
 
   console.log('[SCANNER]', fetchedAt, 'Fetching outer page:', WEBSITE_URL);
 
@@ -255,6 +696,19 @@ async function scanWebsite(options = {}) {
     if (!html || html.length < 200) {
       console.warn('[SCANNER ERROR]', new Date().toISOString(), 'Empty outer HTML response');
       return { ok: false, error: 'Empty outer HTML response', movies: [], fetchedAt };
+    }
+
+    const $ = cheerio.load(html);
+    if (isNewNuxtSiteHtml(html, $)) {
+      return await scanNewNuxtWebsite({
+        html,
+        $,
+        fetchImpl,
+        ocrRunner,
+        signal: controller.signal,
+        fetchedAt,
+        options,
+      });
     }
 
     const parsed = parseOuterMoviesHtml(html);
@@ -330,6 +784,11 @@ async function scanWebsite(options = {}) {
 module.exports = {
   isPlaceholderTitle,
   resolveUrl,
+  parseNuxtRuntimeConfig,
+  decodeNuxtData,
+  isNewNuxtSiteHtml,
+  selectActiveShowtimesForMovie,
+  extractShowtimeScreenInfo,
   extractCardBookingUrl,
   parseOuterMoviesHtml,
   mergeMovieEntries,
