@@ -882,6 +882,10 @@ test('Frontend public/app.js only navigates via theater boxes (not poster/card c
   // Card 1: Single screen shows 1 screen-btn <a> box with theater name & exact bookingUrl
   const card1 = cards[0];
   assert.equal(card1.querySelectorAllByClass('book-link').length, 0);
+  const posterWrap1 = card1.querySelectorAllByClass('poster-wrap')[0];
+  assert.equal(posterWrap1.children.length, 1);
+  assert.equal(posterWrap1.querySelectorAllByClass('card-badges').length, 0);
+  assert.equal(card1.querySelectorAllByClass('card-body')[0].querySelectorAllByClass('card-badges').length, 1);
   const btns1 = card1.querySelectorAllByClass('screen-btn');
   assert.equal(btns1.length, 1);
   assert.equal(btns1[0].tagName, 'A');
@@ -2464,4 +2468,281 @@ test('Frontend Coming Soon tab replaces Website Live, filters Coming Soon cards,
   assert.equal(shownNotifications.length, 1);
   assert.match(shownNotifications[0].title, /Coming Soon Updated: Jana Nayagan/);
   assert.match(shownNotifications[0].options.body, /Updated release date/);
+});
+
+test('Advanced dashboard features: radar telemetry, theater filter, search/sort, showtime seat chips, price badge, and clean poster-wrap', async () => {
+  const futureShow1 = new Date(Date.now() + 45 * 60 * 1000).toISOString();
+  const futureShow2 = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+
+  const publicDir = path.join(__dirname, '..', 'public');
+  const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
+
+  function createClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) =>
+        force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : force ? set.add(c) : set.delete(c),
+      contains: (c) => set.has(c),
+    };
+  }
+
+  function createElement(tagName) {
+    return {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      className: '',
+      textContent: '',
+      value: '',
+      _innerHTML: '',
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(val) {
+        this._innerHTML = String(val || '');
+        if (!this._innerHTML) this.children = [];
+      },
+      dataset: {},
+      attributes: {},
+      children: [],
+      parentNode: null,
+      listeners: {},
+      classList: createClassList(),
+      setAttribute(name, val) {
+        this.attributes[name] = String(val);
+        if (name === 'class') this.className = String(val);
+      },
+      appendChild(child) {
+        if (!child) return child;
+        if (child.isFragment) {
+          for (const item of child.children) {
+            item.parentNode = this;
+            this.children.push(item);
+          }
+          child.children = [];
+          return child;
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      click() {
+        for (const fn of this.listeners.click || []) {
+          fn({ type: 'click', target: this, preventDefault() {} });
+        }
+      },
+      dispatch(type, targetOverride) {
+        for (const fn of this.listeners[type] || []) {
+          fn({ type, target: targetOverride || this, preventDefault() {} });
+        }
+      },
+      closest() {
+        return null;
+      },
+      querySelectorAllByClass(cls) {
+        const matches = [];
+        const walk = (node) => {
+          for (const child of node.children || []) {
+            if (String(child.className || '').split(/\s+/).includes(cls)) {
+              matches.push(child);
+            }
+            walk(child);
+          }
+        };
+        walk(this);
+        return matches;
+      },
+    };
+  }
+
+  const ids = new Map();
+  for (const id of [
+    'doomsday-banner',
+    'meta-theme-color',
+    'last-checked-text',
+    'next-scan-text',
+    'live-stream-pill',
+    'live-stream-label',
+    'sound-toggle-btn',
+    'stat-movies',
+    'stat-movies-sub',
+    'stat-screens',
+    'stat-screens-sub',
+    'stat-shows',
+    'stat-shows-sub',
+    'stat-soon',
+    'stat-soon-sub',
+    'cards-grid',
+    'empty-state',
+    'count-all',
+    'count-new',
+    'count-soon',
+    'movie-search-input',
+    'sort-select',
+    'theater-filter-bar',
+    'activity-list',
+    'clear-activity-btn',
+    'check-now-btn',
+    'enable-notifications-btn',
+    'test-alert-btn',
+    'toast-bar',
+  ]) {
+    ids.set(id, createElement('div'));
+  }
+
+  const tabButtons = ['all', 'new', 'soon'].map((tab) => {
+    const btn = createElement('button');
+    btn.dataset.tab = tab;
+    if (tab === 'all') btn.classList.add('active');
+    return btn;
+  });
+
+  const storage = new Map();
+  const sandbox = {
+    window: { location: { search: '', origin: 'http://localhost:3000' }, open: () => {}, atob: () => '' },
+    document: {
+      documentElement: createElement('html'),
+      getElementById: (id) => ids.get(id) || null,
+      querySelectorAll: (sel) => (sel === '.tab-btn' ? tabButtons : []),
+      createElement,
+      createDocumentFragment: () => ({
+        isFragment: true,
+        children: [],
+        appendChild(c) {
+          this.children.push(c);
+          return c;
+        },
+      }),
+    },
+    URL,
+    URLSearchParams,
+    AbortController,
+    Date,
+    Set,
+    Map,
+    Array,
+    Number,
+    String,
+    Boolean,
+    JSON,
+    Math,
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    navigator: {},
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        lastChecked: new Date().toISOString(),
+        scanIntervalMs: 120000,
+        openings: [
+          {
+            id: 'train',
+            title: 'Train',
+            theaters: ['Kalaiarangam', 'Thinnappa'],
+            screens: ['Kalaiarangam 4K', 'Thinnappa Screen-2 RGB Laser Atmos'],
+            screenLinks: [
+              { theater: 'Kalaiarangam', screen: 'Kalaiarangam 4K', bookingUrl: 'https://karurcinemas.com/movies/train' },
+              { theater: 'Thinnappa', screen: 'Thinnappa Screen-2 RGB Laser Atmos', bookingUrl: 'https://karurcinemas.com/movies/train' },
+            ],
+            bookingUrl: 'https://karurcinemas.com/movies/train',
+            language: 'Tamil',
+            priceRange: { min: 180, max: 180 },
+            nextShowAt: futureShow1,
+            showCount: 30,
+            upcomingShowtimes: [
+              {
+                id: 901,
+                theater: 'Kalaiarangam',
+                screen: 'Kalaiarangam 4K',
+                startTime: futureShow1,
+                isPast: false,
+                onlineClosed: false,
+                bookingUrl: 'https://karurcinemas.com/showtimes/901/seats',
+              },
+            ],
+            detectedAt: '2026-12-07T07:00:00.000Z',
+            isLive: true,
+            isNew: true,
+            newUntil: new Date(Date.now() + 3600000).toISOString(),
+            newTheaters: ['Kalaiarangam'],
+          },
+          {
+            id: 'vrushakarma',
+            title: 'Vrushakarma',
+            theaters: ['Ellora'],
+            screens: ['Ellora 4K Dolby Atmos'],
+            bookingUrl: 'https://karurcinemas.com/movies/vrushakarma',
+            language: 'Tamil',
+            priceRange: { min: 160, max: 190 },
+            nextShowAt: futureShow2,
+            showCount: 15,
+            detectedAt: '2026-12-07T06:00:00.000Z',
+            isLive: true,
+            isNew: false,
+          },
+        ],
+      }),
+    }),
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+
+  vm.runInNewContext(appCode, sandbox);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  // Telemetry stats bar populated dynamically
+  assert.equal(ids.get('stat-movies').textContent, '2');
+  assert.equal(ids.get('stat-screens').textContent, '3 / 8');
+  assert.equal(ids.get('stat-shows').textContent, '45');
+  assert.equal(ids.get('stat-soon').textContent, '0');
+
+  // Card 1 shows clean poster-only wrap, price/language meta badge, next show countdown, and direct showtime seat chip
+  const cards = ids.get('cards-grid').querySelectorAllByClass('movie-card');
+  assert.equal(cards.length, 2);
+  const posterWrap = cards[0].querySelectorAllByClass('poster-wrap')[0];
+  assert.equal(posterWrap.children.length, 1);
+  assert.equal(cards[0].querySelectorAllByClass('badge-meta')[0].textContent, 'Tamil • ₹180');
+  assert.match(cards[0].querySelectorAllByClass('next-show-line')[0].textContent, /^Next show:/);
+  const showChips = cards[0].querySelectorAllByClass('showtime-chip-open');
+  assert.equal(showChips.length, 1);
+  assert.equal(showChips[0].href, 'https://karurcinemas.com/showtimes/901/seats');
+
+  // Interactive theater filter narrows cards to Ellora only
+  const theaterBtns = ids.get('theater-filter-bar').querySelectorAllByClass('theater-filter-btn');
+  const elloraBtn = theaterBtns.find((b) => b.dataset.theater === 'Ellora');
+  assert.ok(elloraBtn);
+  elloraBtn.click();
+  assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 1);
+  assert.equal(
+    ids.get('cards-grid').querySelectorAllByClass('movie-title')[0].textContent,
+    'Vrushakarma'
+  );
+
+  // Clicking Ellora again clears theater filter back to All
+  ids
+    .get('theater-filter-bar')
+    .querySelectorAllByClass('theater-filter-btn')
+    .find((b) => b.dataset.theater === 'Ellora')
+    .click();
+  assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 2);
+
+  // Search box filters by title/screen
+  const searchEl = ids.get('movie-search-input');
+  searchEl.value = 'Laser';
+  searchEl.dispatch('input', searchEl);
+  assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 1);
+  assert.equal(
+    ids.get('cards-grid').querySelectorAllByClass('movie-title')[0].textContent,
+    'Train'
+  );
 });

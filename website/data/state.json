@@ -1,6 +1,94 @@
 {
-  "lastChecked": "2026-12-07T08:11:11.114Z",
+  "lastChecked": "2026-12-07T14:35:47.433Z",
   "openings": [
+    {
+      "id": "ramayana-3d",
+      "title": "Ramayana 3D",
+      "theaters": [
+        "PonAmutha",
+        "Amutha"
+      ],
+      "screens": [
+        "Ponamutha Dolby Atmos",
+        "Amutha 4K Dolby Atmos"
+      ],
+      "screenLinks": [
+        {
+          "theater": "PonAmutha",
+          "screen": "Ponamutha Dolby Atmos",
+          "bookingUrl": "https://karurcinemas.com/movies/ramayana-3d"
+        },
+        {
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
+          "bookingUrl": "https://karurcinemas.com/movies/ramayana-3d"
+        }
+      ],
+      "poster": "https://im-gc2h.karurcinemas.com/storage/docs/movies/posters/2026/12/3397851_20261207010843_bx9nwx.webp",
+      "bookingUrl": "https://karurcinemas.com/movies/ramayana-3d",
+      "link": "https://karurcinemas.com/movies/ramayana-3d",
+      "detectedAt": "2026-12-07T11:33:10.220Z",
+      "lastSeenAt": "2026-12-07T14:35:47.433Z",
+      "isLive": true,
+      "isNew": true,
+      "newUntil": "2026-12-08T11:33:10.220Z",
+      "themeUntil": null,
+      "newTheaters": [
+        "PonAmutha",
+        "Amutha"
+      ],
+      "isDoomsday": false,
+      "notifiedTheaters": [
+        "PonAmutha",
+        "Amutha"
+      ],
+      "isDoomsdayThemeActive": false,
+      "isComingSoon": false,
+      "hasOpenTickets": true,
+      "releaseDate": "2026-11-04",
+      "language": "Tamil",
+      "genre": "",
+      "certificate": "",
+      "comingSoonSignature": "",
+      "nextShowAt": "2026-12-07T22:15:00+05:30",
+      "showCount": 13,
+      "priceRange": {
+        "min": 190,
+        "max": 190
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 7438157,
+          "theater": "PonAmutha",
+          "screen": "Ponamutha Dolby Atmos",
+          "startTime": "2026-12-07T22:15:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/7438157/seats"
+        },
+        {
+          "id": 1457313,
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
+          "startTime": "2026-12-08T14:30:00+05:30",
+          "label": "Matinee",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1457313/seats"
+        },
+        {
+          "id": 5129272,
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
+          "startTime": "2026-12-08T18:30:00+05:30",
+          "label": "Evening",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/5129272/seats"
+        }
+      ]
+    },
     {
       "id": "makkal-kavalan",
       "title": "Makkal Kavalan",
@@ -21,7 +109,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/makkal-kavalan",
       "link": "https://karurcinemas.com/movies/makkal-kavalan",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T08:11:11.114Z",
+      "lastSeenAt": "2026-12-07T14:35:47.433Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -40,7 +128,25 @@
       "language": "Tamil",
       "genre": "",
       "certificate": "",
-      "comingSoonSignature": ""
+      "comingSoonSignature": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 13,
+      "priceRange": {
+        "min": 180,
+        "max": 180
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 1304273,
+          "theater": "Thinnappa",
+          "screen": "Thinnappa Screen-1 4K Dolby Atmos",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1304273/seats"
+        }
+      ]
     },
     {
       "id": "vrushakarma",
@@ -62,7 +168,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/vrushakarma",
       "link": "https://karurcinemas.com/movies/vrushakarma",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T08:11:11.114Z",
+      "lastSeenAt": "2026-12-07T14:35:47.433Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -81,7 +187,25 @@
       "language": "Tamil",
       "genre": "",
       "certificate": "",
-      "comingSoonSignature": ""
+      "comingSoonSignature": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 13,
+      "priceRange": {
+        "min": 180,
+        "max": 180
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 1991693,
+          "theater": "Ellora",
+          "screen": "Ellora 4K Dolby Atmos",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1991693/seats"
+        }
+      ]
     },
     {
       "id": "appa-kutty",
@@ -103,7 +227,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/appa-kutty",
       "link": "https://karurcinemas.com/movies/appa-kutty",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T08:11:11.114Z",
+      "lastSeenAt": "2026-12-07T14:35:47.433Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -122,7 +246,35 @@
       "language": "Tamil",
       "genre": "",
       "certificate": "",
-      "comingSoonSignature": ""
+      "comingSoonSignature": "",
+      "nextShowAt": "2026-12-08T11:00:00+05:30",
+      "showCount": 6,
+      "priceRange": {
+        "min": 160,
+        "max": 160
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 3415557,
+          "theater": "PonAmutha",
+          "screen": "Ponamutha Dolby Atmos",
+          "startTime": "2026-12-08T11:00:00+05:30",
+          "label": "Morning",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/3415557/seats"
+        },
+        {
+          "id": 2749948,
+          "theater": "PonAmutha",
+          "screen": "Ponamutha Dolby Atmos",
+          "startTime": "2026-12-08T14:30:00+05:30",
+          "label": "Matinee",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/2749948/seats"
+        }
+      ]
     },
     {
       "id": "train",
@@ -151,7 +303,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/train",
       "link": "https://karurcinemas.com/movies/train",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T08:11:11.114Z",
+      "lastSeenAt": "2026-12-07T14:35:47.433Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -172,7 +324,35 @@
       "language": "Tamil",
       "genre": "",
       "certificate": "",
-      "comingSoonSignature": ""
+      "comingSoonSignature": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 26,
+      "priceRange": {
+        "min": 180,
+        "max": 180
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 7535527,
+          "theater": "Kalaiarangam",
+          "screen": "Kalaiarangam 4K",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/7535527/seats"
+        },
+        {
+          "id": 1344287,
+          "theater": "Thinnappa",
+          "screen": "Thinnappa Screen-2 RGB Laser Atmos",
+          "startTime": "2026-12-07T22:10:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1344287/seats"
+        }
+      ]
     },
     {
       "id": "hello-kadhal",
@@ -201,7 +381,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/hello-kadhal",
       "link": "https://karurcinemas.com/movies/hello-kadhal",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T08:11:11.114Z",
+      "lastSeenAt": "2026-12-07T14:35:47.433Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -222,7 +402,35 @@
       "language": "Tamil",
       "genre": "",
       "certificate": "",
-      "comingSoonSignature": ""
+      "comingSoonSignature": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 20,
+      "priceRange": {
+        "min": 180,
+        "max": 180
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 930961,
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/930961/seats"
+        },
+        {
+          "id": 6948595,
+          "theater": "Ajantha",
+          "screen": "Ajantha 4K Dolby Atmos",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/6948595/seats"
+        }
+      ]
     },
     {
       "id": "aot",
@@ -244,7 +452,7 @@
       "bookingUrl": "https://karurcinemas.com/movies/aot",
       "link": "https://karurcinemas.com/movies/aot",
       "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T08:11:11.114Z",
+      "lastSeenAt": "2026-12-07T14:35:47.433Z",
       "isLive": true,
       "isNew": true,
       "newUntil": "2026-12-08T07:49:57.051Z",
@@ -263,48 +471,25 @@
       "language": "Tamil",
       "genre": "",
       "certificate": "",
-      "comingSoonSignature": ""
-    },
-    {
-      "id": "ramayana-3d",
-      "title": "Ramayana 3D",
-      "theaters": [
-        "PonAmutha"
-      ],
-      "screens": [
-        "Ponamutha Dolby Atmos"
-      ],
-      "screenLinks": [
+      "comingSoonSignature": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 13,
+      "priceRange": {
+        "min": 160,
+        "max": 160
+      },
+      "upcomingShowtimes": [
         {
-          "theater": "PonAmutha",
-          "screen": "Ponamutha Dolby Atmos",
-          "bookingUrl": "https://karurcinemas.com/movies/ramayana-3d"
+          "id": 1603640,
+          "theater": "Kavithalaya",
+          "screen": "Kavithalaya",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1603640/seats"
         }
-      ],
-      "poster": "https://im-gc2h.karurcinemas.com/storage/docs/movies/posters/2026/12/3397851_20261207010843_bx9nwx.webp",
-      "bookingUrl": "https://karurcinemas.com/movies/ramayana-3d",
-      "link": "https://karurcinemas.com/movies/ramayana-3d",
-      "detectedAt": "2026-12-07T07:49:57.051Z",
-      "lastSeenAt": "2026-12-07T08:11:11.114Z",
-      "isLive": true,
-      "isNew": true,
-      "newUntil": "2026-12-08T07:49:57.051Z",
-      "themeUntil": null,
-      "newTheaters": [
-        "PonAmutha"
-      ],
-      "isDoomsday": false,
-      "notifiedTheaters": [
-        "PonAmutha"
-      ],
-      "isDoomsdayThemeActive": false,
-      "isComingSoon": false,
-      "hasOpenTickets": true,
-      "releaseDate": "2026-11-04",
-      "language": "Tamil",
-      "genre": "",
-      "certificate": "",
-      "comingSoonSignature": ""
+      ]
     }
   ],
   "lastWebsiteMovies": [
@@ -333,7 +518,25 @@
       "releaseDate": "2026-12-04",
       "language": "Tamil",
       "genre": "",
-      "certificate": ""
+      "certificate": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 13,
+      "priceRange": {
+        "min": 180,
+        "max": 180
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 1304273,
+          "theater": "Thinnappa",
+          "screen": "Thinnappa Screen-1 4K Dolby Atmos",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1304273/seats"
+        }
+      ]
     },
     {
       "id": "vrushakarma",
@@ -360,7 +563,25 @@
       "releaseDate": "2026-12-04",
       "language": "Tamil",
       "genre": "",
-      "certificate": ""
+      "certificate": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 13,
+      "priceRange": {
+        "min": 180,
+        "max": 180
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 1991693,
+          "theater": "Ellora",
+          "screen": "Ellora 4K Dolby Atmos",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1991693/seats"
+        }
+      ]
     },
     {
       "id": "appa-kutty",
@@ -387,7 +608,35 @@
       "releaseDate": "2026-12-04",
       "language": "Tamil",
       "genre": "",
-      "certificate": ""
+      "certificate": "",
+      "nextShowAt": "2026-12-08T11:00:00+05:30",
+      "showCount": 6,
+      "priceRange": {
+        "min": 160,
+        "max": 160
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 3415557,
+          "theater": "PonAmutha",
+          "screen": "Ponamutha Dolby Atmos",
+          "startTime": "2026-12-08T11:00:00+05:30",
+          "label": "Morning",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/3415557/seats"
+        },
+        {
+          "id": 2749948,
+          "theater": "PonAmutha",
+          "screen": "Ponamutha Dolby Atmos",
+          "startTime": "2026-12-08T14:30:00+05:30",
+          "label": "Matinee",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/2749948/seats"
+        }
+      ]
     },
     {
       "id": "train",
@@ -421,7 +670,35 @@
       "releaseDate": "2026-12-04",
       "language": "Tamil",
       "genre": "",
-      "certificate": ""
+      "certificate": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 26,
+      "priceRange": {
+        "min": 180,
+        "max": 180
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 7535527,
+          "theater": "Kalaiarangam",
+          "screen": "Kalaiarangam 4K",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/7535527/seats"
+        },
+        {
+          "id": 1344287,
+          "theater": "Thinnappa",
+          "screen": "Thinnappa Screen-2 RGB Laser Atmos",
+          "startTime": "2026-12-07T22:10:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1344287/seats"
+        }
+      ]
     },
     {
       "id": "hello-kadhal",
@@ -455,7 +732,35 @@
       "releaseDate": "2026-12-04",
       "language": "Tamil",
       "genre": "",
-      "certificate": ""
+      "certificate": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 20,
+      "priceRange": {
+        "min": 180,
+        "max": 180
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 930961,
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/930961/seats"
+        },
+        {
+          "id": 6948595,
+          "theater": "Ajantha",
+          "screen": "Ajantha 4K Dolby Atmos",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/6948595/seats"
+        }
+      ]
     },
     {
       "id": "aot",
@@ -482,22 +787,47 @@
       "releaseDate": "2026-11-20",
       "language": "Tamil",
       "genre": "",
-      "certificate": ""
+      "certificate": "",
+      "nextShowAt": "2026-12-07T22:00:00+05:30",
+      "showCount": 13,
+      "priceRange": {
+        "min": 160,
+        "max": 160
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 1603640,
+          "theater": "Kavithalaya",
+          "screen": "Kavithalaya",
+          "startTime": "2026-12-07T22:00:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1603640/seats"
+        }
+      ]
     },
     {
       "id": "ramayana-3d",
       "title": "Ramayana 3D",
       "slug": "ramayana-3d",
       "theaters": [
-        "PonAmutha"
+        "PonAmutha",
+        "Amutha"
       ],
       "screens": [
-        "Ponamutha Dolby Atmos"
+        "Ponamutha Dolby Atmos",
+        "Amutha 4K Dolby Atmos"
       ],
       "screenLinks": [
         {
           "theater": "PonAmutha",
           "screen": "Ponamutha Dolby Atmos",
+          "bookingUrl": "https://karurcinemas.com/movies/ramayana-3d"
+        },
+        {
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
           "bookingUrl": "https://karurcinemas.com/movies/ramayana-3d"
         }
       ],
@@ -509,7 +839,45 @@
       "releaseDate": "2026-11-04",
       "language": "Tamil",
       "genre": "",
-      "certificate": ""
+      "certificate": "",
+      "nextShowAt": "2026-12-07T22:15:00+05:30",
+      "showCount": 13,
+      "priceRange": {
+        "min": 190,
+        "max": 190
+      },
+      "upcomingShowtimes": [
+        {
+          "id": 7438157,
+          "theater": "PonAmutha",
+          "screen": "Ponamutha Dolby Atmos",
+          "startTime": "2026-12-07T22:15:00+05:30",
+          "label": "Night",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/7438157/seats"
+        },
+        {
+          "id": 1457313,
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
+          "startTime": "2026-12-08T14:30:00+05:30",
+          "label": "Matinee",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/1457313/seats"
+        },
+        {
+          "id": 5129272,
+          "theater": "Amutha",
+          "screen": "Amutha 4K Dolby Atmos",
+          "startTime": "2026-12-08T18:30:00+05:30",
+          "label": "Evening",
+          "isPast": false,
+          "onlineClosed": false,
+          "bookingUrl": "https://karurcinemas.com/showtimes/5129272/seats"
+        }
+      ]
     }
   ]
 }

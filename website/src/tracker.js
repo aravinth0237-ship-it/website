@@ -119,6 +119,10 @@ function refreshOpeningFlags(opening, nowMs = Date.now()) {
     language: String(opening.language || '').trim(),
     genre: String(opening.genre || '').trim(),
     certificate: String(opening.certificate || '').trim(),
+    nextShowAt: opening.nextShowAt || null,
+    showCount: Number(opening.showCount || 0),
+    priceRange: opening.priceRange || null,
+    upcomingShowtimes: Array.isArray(opening.upcomingShowtimes) ? opening.upcomingShowtimes : [],
     isDoomsday: doomsday,
     isNew: activeNew,
     themeUntil: doomsday ? opening.themeUntil || null : null,
@@ -225,6 +229,10 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         language: String(movie.language || '').trim(),
         genre: String(movie.genre || '').trim(),
         certificate: String(movie.certificate || '').trim(),
+        nextShowAt: movie.nextShowAt || null,
+        showCount: Number(movie.showCount || 0),
+        priceRange: movie.priceRange || null,
+        upcomingShowtimes: Array.isArray(movie.upcomingShowtimes) ? movie.upcomingShowtimes : [],
         comingSoonSignature: isComingSoon ? buildComingSoonSignature(movie) : '',
         isDoomsday: isAvengersDoomsday(movie.title),
         notifiedTheaters: [...(movie.theaters || [])],
@@ -311,6 +319,10 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         language: String(movie.language || '').trim(),
         genre: String(movie.genre || '').trim(),
         certificate: String(movie.certificate || '').trim(),
+        nextShowAt: movie.nextShowAt || null,
+        showCount: Number(movie.showCount || 0),
+        priceRange: movie.priceRange || null,
+        upcomingShowtimes: Array.isArray(movie.upcomingShowtimes) ? movie.upcomingShowtimes : [],
         comingSoonSignature: nextSignature,
         isDoomsday: doomsday,
         notifiedTheaters: [...currentTheaters],
@@ -382,6 +394,12 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
     existing.language = String(movie.language || '').trim();
     existing.genre = String(movie.genre || '').trim();
     existing.certificate = String(movie.certificate || '').trim();
+    existing.nextShowAt = movie.nextShowAt || null;
+    existing.showCount = Number(movie.showCount || 0);
+    existing.priceRange = movie.priceRange || null;
+    existing.upcomingShowtimes = Array.isArray(movie.upcomingShowtimes)
+      ? movie.upcomingShowtimes
+      : [];
     existing.comingSoonSignature = nextSignature;
 
     const currentTheaterSet = new Set(currentTheaters);

@@ -543,8 +543,18 @@ async function scanNewNuxtWebsite({ html, $, fetchImpl, ocrRunner, signal, fetch
       const screens = [];
       const theaters = [];
       const rawScreenLinks = [];
+      const screenShowMap = new Map();
+      let nextShowAt = movie.next_show_at || null;
+      let nextShowMs = nextShowAt ? Date.parse(nextShowAt) : Infinity;
+      let minPrice = Infinity;
+      let maxPrice = -Infinity;
+      let upcomingCount = 0;
 
-      for (const show of activeShows) {
+      const sortedShows = [...activeShows].sort((a, b) =>
+        String(a.start_time || '').localeCompare(String(b.start_time || ''))
+      );
+
+      for (const show of sortedShows) {
         const info = extractShowtimeScreenInfo(show);
         for (const t of info.theaters) {
           if (!theaters.includes(t)) theaters.push(t);
@@ -559,7 +569,63 @@ async function scanNewNuxtWebsite({ html, $, fetchImpl, ocrRunner, signal, fetch
             bookingUrl,
           });
         }
+
+        if (!show.is_past) {
+          upcomingCount += 1;
+          const stMs = show.start_time ? Date.parse(show.start_time) : NaN;
+          if (Number.isFinite(stMs) && (!Number.isFinite(nextShowMs) || stMs < nextShowMs)) {
+            nextShowMs = stMs;
+            nextShowAt = show.start_time;
+          }
+        }
+
+        if (show.pricing && typeof show.pricing === 'object') {
+          const classStatus = show.class_online_status || {};
+          for (const [cls, rawPrice] of Object.entries(show.pricing)) {
+            if (classStatus[cls] === false) continue;
+            const price = Number(rawPrice);
+            if (Number.isFinite(price) && price > 0) {
+              if (price < minPrice) minPrice = price;
+              if (price > maxPrice) maxPrice = price;
+            }
+          }
+        }
+
+        const screenKey = info.screen || info.canonicalTheater;
+        if (screenKey && show.start_time) {
+          if (!screenShowMap.has(screenKey)) screenShowMap.set(screenKey, []);
+          const bucket = screenShowMap.get(screenKey);
+          const showDate = String(show.start_time).slice(0, 10);
+          const firstDate = bucket[0] ? String(bucket[0].startTime).slice(0, 10) : showDate;
+          if (bucket.length < 4 && (bucket.length === 0 || showDate === firstDate)) {
+            bucket.push({
+              id: show.id || null,
+              theater: info.canonicalTheater,
+              screen: screenKey,
+              startTime: show.start_time,
+              label: String(show.label || '').trim(),
+              isPast: Boolean(show.is_past),
+              onlineClosed: Boolean(show.online_closed),
+              bookingUrl:
+                show.id && !show.is_past && !show.online_closed
+                  ? resolveUrl(`/showtimes/${encodeURIComponent(show.id)}/seats`, WEBSITE_URL)
+                  : bookingUrl,
+            });
+          }
+        }
       }
+
+      const upcomingShowtimes = [];
+      for (const bucket of screenShowMap.values()) {
+        for (const item of bucket) {
+          upcomingShowtimes.push(item);
+        }
+      }
+
+      const priceRange =
+        Number.isFinite(minPrice) && Number.isFinite(maxPrice)
+          ? { min: minPrice, max: maxPrice }
+          : null;
 
       if (isPlaceholderTitle(title) && poster) {
         console.log('[SCANNER OCR]', new Date().toISOString(), 'Running parallel Gemini/Groq/OCR.space on poster:', poster);
@@ -591,6 +657,10 @@ async function scanNewNuxtWebsite({ html, $, fetchImpl, ocrRunner, signal, fetch
         language: movie.language || '',
         genre: movie.genre || '',
         certificate: movie.certificate || '',
+        nextShowAt: nextShowAt || null,
+        showCount: upcomingCount || activeShows.length,
+        priceRange,
+        upcomingShowtimes,
       };
     })
   );
@@ -663,6 +733,10 @@ function mergeMovieEntries(items) {
         language: String(item.language || '').trim(),
         genre: String(item.genre || '').trim(),
         certificate: String(item.certificate || '').trim(),
+        nextShowAt: item.nextShowAt || null,
+        showCount: Number(item.showCount || 0),
+        priceRange: item.priceRange || null,
+        upcomingShowtimes: Array.isArray(item.upcomingShowtimes) ? item.upcomingShowtimes : [],
       });
       continue;
     }
@@ -675,6 +749,30 @@ function mergeMovieEntries(items) {
     if (!existing.genre && item.genre) existing.genre = String(item.genre).trim();
     if (!existing.certificate && item.certificate) existing.certificate = String(item.certificate).trim();
     if (!existing.slug && item.slug) existing.slug = item.slug;
+    if (item.nextShowAt) {
+      const prevMs = existing.nextShowAt ? Date.parse(existing.nextShowAt) : Infinity;
+      const nextMs = Date.parse(item.nextShowAt);
+      if (Number.isFinite(nextMs) && (!Number.isFinite(prevMs) || nextMs < prevMs)) {
+        existing.nextShowAt = item.nextShowAt;
+      }
+    }
+    if (Number(item.showCount || 0) > 0) {
+      existing.showCount = Number(existing.showCount || 0) + Number(item.showCount || 0);
+    }
+    if (item.priceRange) {
+      existing.priceRange = existing.priceRange
+        ? {
+            min: Math.min(existing.priceRange.min, item.priceRange.min),
+            max: Math.max(existing.priceRange.max, item.priceRange.max),
+          }
+        : item.priceRange;
+    }
+    if (Array.isArray(item.upcomingShowtimes) && item.upcomingShowtimes.length > 0) {
+      existing.upcomingShowtimes = [
+        ...(existing.upcomingShowtimes || []),
+        ...item.upcomingShowtimes,
+      ];
+    }
     for (const theater of itemTheaters) {
       if (!existing.theaters.includes(theater)) {
         existing.theaters.push(theater);

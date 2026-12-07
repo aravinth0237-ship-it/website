@@ -63,6 +63,8 @@ function createApp(options = {}) {
     }
   }
 
+  const scanIntervalMs = Number(options.scanIntervalMs || process.env.SCAN_INTERVAL_MS || 120000);
+
   function buildStatusPayload(nowMs = nowFn()) {
     const prevOpenings = state.openings || [];
     const activeOpenings = pruneExpiredOpenings(prevOpenings, nowMs);
@@ -77,6 +79,7 @@ function createApp(options = {}) {
     return {
       ok: true,
       lastChecked: state.lastChecked || null,
+      scanIntervalMs,
       doomsdayThemeUntil:
         activeDoomsdayThemeUntilMs > nowMs
           ? new Date(activeDoomsdayThemeUntilMs).toISOString()

@@ -24,7 +24,13 @@
         <div class="brand-group">
           <div class="brand-badge" aria-hidden="true">KC</div>
           <div>
-            <h1 class="brand-title">Karur Cinemas Ticket Tracker</h1>
+            <div class="brand-title-row">
+              <h1 class="brand-title">Karur Cinemas Ticket Tracker</h1>
+              <span id="live-stream-pill" class="live-stream-pill">
+                <span class="live-pulse-dot" aria-hidden="true"></span>
+                <span id="live-stream-label">Live Radar</span>
+              </span>
+            </div>
             <p class="brand-subtitle">
               Monitoring
               <a
@@ -36,11 +42,22 @@
               >
               &bull;
               <span id="last-checked-text">Last Checked: Ready</span>
+              &bull;
+              <span id="next-scan-text" class="next-scan-text">Auto-scan: 2m</span>
             </p>
           </div>
         </div>
 
         <div class="action-bar">
+          <button
+            type="button"
+            id="sound-toggle-btn"
+            class="btn btn-ghost"
+            aria-pressed="false"
+            title="Toggle chime alert when new updates arrive"
+          >
+            Sound: Off
+          </button>
           <button type="button" id="check-now-btn" class="btn btn-secondary">
             Check Now
           </button>
@@ -53,35 +70,85 @@
         </div>
       </header>
 
-      <nav class="tabs-bar" aria-label="Ticket update views" role="tablist">
-        <button
-          type="button"
-          class="tab-btn active"
-          role="tab"
-          aria-selected="true"
-          data-tab="all"
-        >
-          All Updates <span class="tab-count" id="count-all">0</span>
-        </button>
-        <button
-          type="button"
-          class="tab-btn"
-          role="tab"
-          aria-selected="false"
-          data-tab="new"
-        >
-          New Updates <span class="tab-count" id="count-new">0</span>
-        </button>
-        <button
-          type="button"
-          class="tab-btn"
-          role="tab"
-          aria-selected="false"
-          data-tab="soon"
-        >
-          Coming Soon <span class="tab-count" id="count-soon">0</span>
-        </button>
-      </nav>
+      <section class="radar-strip" aria-label="Live Karur cinema metrics">
+        <div class="radar-stat">
+          <span class="radar-stat-label">Movies Running</span>
+          <strong class="radar-stat-value" id="stat-movies">0</strong>
+          <span class="radar-stat-sub" id="stat-movies-sub">Bookable on karurcinemas.com</span>
+        </div>
+        <div class="radar-stat">
+          <span class="radar-stat-label">Active Screens</span>
+          <strong class="radar-stat-value" id="stat-screens">0 / 8</strong>
+          <span class="radar-stat-sub" id="stat-screens-sub">Across 7 Karur theaters</span>
+        </div>
+        <div class="radar-stat">
+          <span class="radar-stat-label">Scheduled Shows</span>
+          <strong class="radar-stat-value" id="stat-shows">0</strong>
+          <span class="radar-stat-sub" id="stat-shows-sub">Upcoming online slots</span>
+        </div>
+        <div class="radar-stat">
+          <span class="radar-stat-label">Coming Soon</span>
+          <strong class="radar-stat-value" id="stat-soon">0</strong>
+          <span class="radar-stat-sub" id="stat-soon-sub">Alert armed for updates</span>
+        </div>
+      </section>
+
+      <div class="controls-dock">
+        <nav class="tabs-bar" aria-label="Ticket update views" role="tablist">
+          <button
+            type="button"
+            class="tab-btn active"
+            role="tab"
+            aria-selected="true"
+            data-tab="all"
+          >
+            All Updates <span class="tab-count" id="count-all">0</span>
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            data-tab="new"
+          >
+            New Updates <span class="tab-count" id="count-new">0</span>
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            data-tab="soon"
+          >
+            Coming Soon <span class="tab-count" id="count-soon">0</span>
+          </button>
+        </nav>
+
+        <div class="filter-tools">
+          <div class="search-wrap">
+            <input
+              type="search"
+              id="movie-search-input"
+              class="search-input"
+              placeholder="Search movie, theater, screen..."
+              aria-label="Search movies or theaters"
+              autocomplete="off"
+            />
+          </div>
+          <select id="sort-select" class="sort-select" aria-label="Sort movies">
+            <option value="priority">Sort: Priority</option>
+            <option value="next-show">Sort: Next Show</option>
+            <option value="newest">Sort: Recently Updated</option>
+            <option value="title">Sort: Title (A-Z)</option>
+          </select>
+        </div>
+      </div>
+
+      <div
+        id="theater-filter-bar"
+        class="theater-filter-bar"
+        aria-label="Filter by Karur theater"
+      ></div>
 
       <div id="toast-bar" class="toast-bar hidden" role="status" aria-live="polite"></div>
 
@@ -89,6 +156,17 @@
         <section id="cards-grid" class="cards-grid" aria-live="polite"></section>
         <section id="empty-state" class="empty-state hidden"></section>
       </main>
+
+      <section id="activity-panel" class="activity-panel" aria-label="Recent scan activity">
+        <div class="activity-header">
+          <div>
+            <h2 class="activity-title">Live Radar Feed</h2>
+            <p class="activity-subtitle">Recent ticket openings, screen changes & Coming Soon updates</p>
+          </div>
+          <button type="button" id="clear-activity-btn" class="btn-mini">Clear</button>
+        </div>
+        <ul id="activity-list" class="activity-list"></ul>
+      </section>
     </div>
 
     <script src="/app.js"></script>

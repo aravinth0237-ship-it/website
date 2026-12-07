@@ -2,6 +2,17 @@
   const WEBSITE_URL = 'https://karurcinemas.com';
   const CACHE_KEY = 'kc_tracker_state_v4';
   const DOOMSDAY_THEME_KEY = 'kc_doomsday_theme_until_v1';
+  const ACTIVITY_KEY = 'kc_radar_activity_v1';
+  const SOUND_KEY = 'kc_radar_sound_v1';
+  const KARUR_THEATERS = [
+    'Ajantha',
+    'Ellora',
+    'Thinnappa',
+    'Amutha',
+    'PonAmutha',
+    'Kalaiarangam',
+    'Kavithalaya',
+  ];
   const FALLBACK_POSTER =
     'data:image/svg+xml;utf8,' +
     encodeURIComponent(
@@ -14,9 +25,14 @@
     );
 
   let activeTab = 'all';
+  let selectedTheater = 'all';
+  let searchQuery = '';
+  let sortBy = 'priority';
+  let soundEnabled = false;
+  let sseConnected = false;
+  let scanIntervalMs = 120000;
   let currentData = { lastChecked: null, doomsdayThemeUntil: null, openings: [] };
   let toastTimer = null;
-  let toastTargetTab = null;
   let localReleasePushTimers = [];
   let eventsSource = null;
   let hasLocalPushSubscription = false;
@@ -26,12 +42,29 @@
     doomsdayBanner: document.getElementById('doomsday-banner'),
     metaThemeColor: document.getElementById('meta-theme-color'),
     lastCheckedText: document.getElementById('last-checked-text'),
+    nextScanText: document.getElementById('next-scan-text'),
+    liveStreamPill: document.getElementById('live-stream-pill'),
+    liveStreamLabel: document.getElementById('live-stream-label'),
+    soundToggleBtn: document.getElementById('sound-toggle-btn'),
+    statMovies: document.getElementById('stat-movies'),
+    statMoviesSub: document.getElementById('stat-movies-sub'),
+    statScreens: document.getElementById('stat-screens'),
+    statScreensSub: document.getElementById('stat-screens-sub'),
+    statShows: document.getElementById('stat-shows'),
+    statShowsSub: document.getElementById('stat-shows-sub'),
+    statSoon: document.getElementById('stat-soon'),
+    statSoonSub: document.getElementById('stat-soon-sub'),
     cardsGrid: document.getElementById('cards-grid'),
     emptyState: document.getElementById('empty-state'),
     countAll: document.getElementById('count-all'),
     countNew: document.getElementById('count-new'),
     countSoon: document.getElementById('count-soon'),
     tabButtons: Array.from(document.querySelectorAll('.tab-btn')),
+    movieSearchInput: document.getElementById('movie-search-input'),
+    sortSelect: document.getElementById('sort-select'),
+    theaterFilterBar: document.getElementById('theater-filter-bar'),
+    activityList: document.getElementById('activity-list'),
+    clearActivityBtn: document.getElementById('clear-activity-btn'),
     checkNowBtn: document.getElementById('check-now-btn'),
     enableNotificationsBtn: document.getElementById('enable-notifications-btn'),
     testAlertBtn: document.getElementById('test-alert-btn'),
@@ -181,10 +214,303 @@
     }
   }
 
+  function formatShowDayTag(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    if (sameDay) return 'Today';
+    const tomorrow = new Date(now);
+    tomorrow.setDate(now.getDate() + 1);
+    const isTomorrow =
+      d.getFullYear() === tomorrow.getFullYear() &&
+      d.getMonth() === tomorrow.getMonth() &&
+      d.getDate() === tomorrow.getDate();
+    if (isTomorrow) return 'Tomorrow';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  function formatShowTimeShort(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+  }
+
+  function formatNextShowSummary(iso) {
+    if (!iso) return '';
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return '';
+    const diffMs = ms - Date.now();
+    if (diffMs < -60000) return '';
+
+    const d = new Date(ms);
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    const tomorrow = new Date(now);
+    tomorrow.setDate(now.getDate() + 1);
+    const isTomorrow =
+      d.getFullYear() === tomorrow.getFullYear() &&
+      d.getMonth() === tomorrow.getMonth() &&
+      d.getDate() === tomorrow.getDate();
+
+    const dayLabel = sameDay
+      ? 'Today'
+      : isTomorrow
+        ? 'Tomorrow'
+        : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const timeLabel = formatShowTimeShort(iso);
+
+    if (diffMs >= 0 && diffMs < 6 * 60 * 60 * 1000) {
+      const totalMins = Math.max(1, Math.round(diffMs / 60000));
+      const h = Math.floor(totalMins / 60);
+      const m = totalMins % 60;
+      const inText = h > 0 ? (m > 0 ? `in ${h}h ${m}m` : `in ${h}h`) : `in ${m}m`;
+      return `Next show: ${dayLabel} ${timeLabel} (${inText})`;
+    }
+    return `Next show: ${dayLabel} ${timeLabel}`;
+  }
+
+  function formatPriceRange(priceRange) {
+    if (!priceRange || typeof priceRange !== 'object') return '';
+    const min = Number(priceRange.min);
+    const max = Number(priceRange.max);
+    if (!Number.isFinite(min) || min <= 0) return '';
+    if (!Number.isFinite(max) || max === min) return `₹${min}`;
+    return `₹${min}–₹${max}`;
+  }
+
+  function playRadarChime(isUrgent = false) {
+    if (!soundEnabled) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const notes = isUrgent ? [587.33, 783.99, 1046.5, 783.99, 1046.5] : [659.25, 880];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = isUrgent ? 'triangle' : 'sine';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + idx * 0.11;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.24);
+      });
+    } catch {
+      // ignore audio context restrictions
+    }
+  }
+
+  function updateSoundButtonUi() {
+    if (!dom.soundToggleBtn) return;
+    dom.soundToggleBtn.textContent = soundEnabled ? 'Sound: On' : 'Sound: Off';
+    dom.soundToggleBtn.setAttribute('aria-pressed', String(soundEnabled));
+    dom.soundToggleBtn.classList.toggle('btn-sound-on', soundEnabled);
+  }
+
+  function updateSseStatus(connected) {
+    sseConnected = Boolean(connected);
+    if (dom.liveStreamPill) {
+      dom.liveStreamPill.classList.toggle('is-connected', sseConnected);
+    }
+    if (dom.liveStreamLabel) {
+      dom.liveStreamLabel.textContent = sseConnected ? 'Live Stream' : 'Live Radar';
+    }
+  }
+
+  function updateNextScanCountdown() {
+    if (!dom.nextScanText) return;
+    if (!currentData.lastChecked) {
+      dom.nextScanText.textContent = 'Auto-scan: Syncing';
+      return;
+    }
+    const lastMs = Date.parse(currentData.lastChecked);
+    if (!Number.isFinite(lastMs)) return;
+    const interval = Number(scanIntervalMs) > 0 ? Number(scanIntervalMs) : 120000;
+    const remainingSec = Math.ceil((lastMs + interval - Date.now()) / 1000);
+    if (remainingSec <= 0) {
+      dom.nextScanText.textContent = 'Auto-scan: Checking soon';
+      return;
+    }
+    const mins = Math.floor(remainingSec / 60);
+    const secs = remainingSec % 60;
+    dom.nextScanText.textContent =
+      mins > 0 ? `Next scan: ${mins}m ${String(secs).padStart(2, '0')}s` : `Next scan: ${secs}s`;
+  }
+
+  function loadActivityFeed() {
+    try {
+      const raw = localStorage.getItem(ACTIVITY_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveActivityFeed(list) {
+    try {
+      localStorage.setItem(ACTIVITY_KEY, JSON.stringify((list || []).slice(0, 15)));
+    } catch {
+      // ignore storage limits
+    }
+  }
+
+  function appendActivityRelease(releases) {
+    if (!Array.isArray(releases) || releases.length === 0) return;
+    const existing = loadActivityFeed();
+    const seen = new Set(existing.map((e) => e.key));
+    const additions = [];
+    for (const rel of releases) {
+      const key = `${rel.id || rel.title}::${rel.eventType || 'tickets-open'}::${(rel.addedTheaters || []).join(',')}::${rel.detectedAt || ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let detail = 'Live on Karur Cinemas';
+      if (rel.eventType === 'coming-soon-updated') {
+        detail = `Coming Soon updated${Array.isArray(rel.updatedFields) && rel.updatedFields.length ? ` (${rel.updatedFields.join(', ')})` : ''}`;
+      } else if (rel.eventType === 'coming-soon-added' || (rel.isComingSoon && (!rel.addedTheaters || rel.addedTheaters.length === 0))) {
+        const rd = formatReleaseDate(rel.releaseDate);
+        detail = rd ? `Added to Coming Soon • Release: ${rd}` : 'Added to Coming Soon';
+      } else if (Array.isArray(rel.addedTheaters) && rel.addedTheaters.length > 0) {
+        detail = `Tickets open at ${rel.addedTheaters.join(', ')}`;
+      }
+      additions.push({
+        key,
+        title: rel.title || 'Karur Cinemas Release',
+        detail,
+        bookingUrl: getBookingUrl(rel),
+        at: rel.detectedAt || new Date().toISOString(),
+        kind: rel.isDoomsday ? 'doomsday' : rel.isComingSoon ? 'soon' : 'open',
+      });
+    }
+    if (additions.length === 0) return;
+    const merged = [...additions, ...existing].slice(0, 15);
+    saveActivityFeed(merged);
+    renderActivityFeed();
+  }
+
+  function renderActivityFeed() {
+    if (!dom.activityList) return;
+    const list = loadActivityFeed().slice(0, 8);
+    dom.activityList.innerHTML = '';
+
+    if (list.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'activity-empty';
+      empty.textContent = currentData.lastChecked
+        ? `Monitoring active — last scanned ${formatTimestamp(currentData.lastChecked)}. New openings & Coming Soon changes appear here.`
+        : 'Monitoring active — live events appear here automatically.';
+      dom.activityList.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of list) {
+      const li = document.createElement('li');
+      li.className = `activity-item activity-${item.kind || 'open'}`;
+
+      const left = document.createElement('div');
+      left.className = 'activity-main';
+
+      const title = document.createElement('strong');
+      title.className = 'activity-movie';
+      title.textContent = item.title;
+      left.appendChild(title);
+
+      const desc = document.createElement('span');
+      desc.className = 'activity-desc';
+      desc.textContent = item.detail;
+      left.appendChild(desc);
+
+      const right = document.createElement('div');
+      right.className = 'activity-meta';
+
+      const time = document.createElement('span');
+      time.className = 'activity-time';
+      time.textContent = formatRelativeTime(item.at) || formatTimestamp(item.at);
+      right.appendChild(time);
+
+      if (item.bookingUrl) {
+        const link = document.createElement('a');
+        link.className = 'activity-link';
+        link.href = item.bookingUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'Open ↗';
+        right.appendChild(link);
+      }
+
+      li.appendChild(left);
+      li.appendChild(right);
+      frag.appendChild(li);
+    }
+    dom.activityList.appendChild(frag);
+  }
+
   function filterOpenings(openings, tab) {
-    if (tab === 'new') return openings.filter((item) => isItemNewActive(item));
-    if (tab === 'soon') return openings.filter((item) => Boolean(item.isComingSoon));
-    return openings;
+    let list = openings;
+    if (tab === 'new') list = list.filter((item) => isItemNewActive(item));
+    else if (tab === 'soon') list = list.filter((item) => Boolean(item.isComingSoon));
+
+    if (selectedTheater && selectedTheater !== 'all') {
+      const target = selectedTheater.toLowerCase();
+      list = list.filter((item) => {
+        const tList = Array.isArray(item.theaters) ? item.theaters : [];
+        return tList.some((t) => String(t || '').trim().toLowerCase() === target);
+      });
+    }
+
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter((item) => {
+        const hay = [
+          item.title,
+          ...(Array.isArray(item.theaters) ? item.theaters : []),
+          ...(Array.isArray(item.screens) ? item.screens : []),
+          item.language,
+          item.genre,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    if (sortBy === 'next-show') {
+      return [...list].sort((a, b) => {
+        const am = a.nextShowAt ? Date.parse(a.nextShowAt) : Infinity;
+        const bm = b.nextShowAt ? Date.parse(b.nextShowAt) : Infinity;
+        return (Number.isFinite(am) ? am : Infinity) - (Number.isFinite(bm) ? bm : Infinity);
+      });
+    }
+    if (sortBy === 'newest') {
+      return [...list].sort(
+        (a, b) => Date.parse(b.detectedAt || 0) - Date.parse(a.detectedAt || 0)
+      );
+    }
+    if (sortBy === 'title') {
+      return [...list].sort((a, b) =>
+        String(a.title || '').localeCompare(String(b.title || ''))
+      );
+    }
+    return list;
   }
 
   function normalizeUrlValue(raw, fallbackUrl = WEBSITE_URL) {
@@ -352,6 +678,10 @@
       if (img.src !== FALLBACK_POSTER) img.src = FALLBACK_POSTER;
     });
     posterWrap.appendChild(img);
+    card.appendChild(posterWrap);
+
+    const body = document.createElement('div');
+    body.className = 'card-body';
 
     const badges = document.createElement('div');
     badges.className = 'card-badges';
@@ -386,16 +716,28 @@
       badges.appendChild(newBadge);
     }
 
-    posterWrap.appendChild(badges);
-    card.appendChild(posterWrap);
+    const priceText = formatPriceRange(item.priceRange);
+    if (item.language || priceText) {
+      const metaBadge = document.createElement('span');
+      metaBadge.className = 'badge badge-meta';
+      metaBadge.textContent = [item.language, priceText].filter(Boolean).join(' • ');
+      badges.appendChild(metaBadge);
+    }
 
-    const body = document.createElement('div');
-    body.className = 'card-body';
+    body.appendChild(badges);
 
     const titleEl = document.createElement('h2');
     titleEl.className = 'movie-title';
     titleEl.textContent = item.title || 'Karur Cinemas Release';
     body.appendChild(titleEl);
+
+    const nextShowText = !isComingSoon || hasOpenTickets ? formatNextShowSummary(item.nextShowAt) : '';
+    if (nextShowText) {
+      const nextEl = document.createElement('p');
+      nextEl.className = 'next-show-line';
+      nextEl.textContent = nextShowText;
+      body.appendChild(nextEl);
+    }
 
     const theatersRow = document.createElement('div');
     theatersRow.className = 'theaters-row';
@@ -418,7 +760,52 @@
     }
     body.appendChild(theatersRow);
 
-    if (Array.isArray(item.screens) && item.screens.length > 0) {
+    const upcomingShowtimes = Array.isArray(item.upcomingShowtimes) ? item.upcomingShowtimes : [];
+    const groupedShowtimes = new Map();
+    for (const st of upcomingShowtimes) {
+      if (!st || !st.startTime) continue;
+      const stMs = Date.parse(st.startTime);
+      if (Number.isFinite(stMs) && stMs + 60000 < Date.now()) continue;
+      const scrName = String(st.screen || st.theater || 'Showtimes').trim();
+      if (!groupedShowtimes.has(scrName)) groupedShowtimes.set(scrName, []);
+      groupedShowtimes.get(scrName).push(st);
+    }
+
+    if (groupedShowtimes.size > 0) {
+      const showtimesBox = document.createElement('div');
+      showtimesBox.className = 'showtimes-strip';
+      for (const [scrName, slots] of groupedShowtimes.entries()) {
+        const group = document.createElement('div');
+        group.className = 'showtime-group';
+
+        const scrLabel = document.createElement('span');
+        scrLabel.className = 'showtime-screen-name';
+        const dayTag = formatShowDayTag(slots[0]?.startTime);
+        scrLabel.textContent = dayTag ? `${scrName} · ${dayTag}` : scrName;
+        group.appendChild(scrLabel);
+
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'showtime-chips';
+        for (const slot of slots) {
+          const timeText = formatShowTimeShort(slot.startTime);
+          if (!timeText) continue;
+          const canBookSlot = !slot.isPast && !slot.onlineClosed && slot.bookingUrl;
+          const chip = document.createElement(canBookSlot ? 'a' : 'span');
+          chip.className = `showtime-chip${canBookSlot ? ' showtime-chip-open' : ' showtime-chip-counter'}`;
+          chip.textContent = slot.onlineClosed ? `${timeText} · Counter` : timeText;
+          if (canBookSlot) {
+            chip.href = normalizeUrlValue(slot.bookingUrl, getBookingUrl(item));
+            chip.target = '_blank';
+            chip.rel = 'noopener noreferrer';
+            chip.setAttribute('aria-label', `${item.title || 'Movie'} ${scrName} at ${timeText}`);
+          }
+          chipsWrap.appendChild(chip);
+        }
+        group.appendChild(chipsWrap);
+        showtimesBox.appendChild(group);
+      }
+      body.appendChild(showtimesBox);
+    } else if (Array.isArray(item.screens) && item.screens.length > 0) {
       const screenEl = document.createElement('p');
       screenEl.className = 'screen-detail';
       screenEl.textContent = item.screens.join(' • ');
@@ -528,9 +915,118 @@
     return card;
   }
 
+  function renderRadarStats(openings) {
+    if (!dom.statMovies && !dom.statScreens && !dom.statShows && !dom.statSoon) return;
+
+    const running = openings.filter((o) => !o.isComingSoon || o.hasOpenTickets);
+    const soon = openings.filter((o) => Boolean(o.isComingSoon));
+    const screenKeys = new Set();
+    let totalShows = 0;
+    let earliestShowIso = '';
+    let earliestMs = Infinity;
+
+    for (const item of running) {
+      for (const entry of getScreenEntries(item)) {
+        const t = String(entry.theater || '').trim().toLowerCase();
+        if (!t || t === 'karur cinemas') continue;
+        const m = String(entry.meta || '').match(/screen[\s_-]*(\d+)/i);
+        screenKeys.add(m ? `${t}::${m[1]}` : t);
+      }
+      totalShows += Number(item.showCount || 0);
+      if (item.nextShowAt) {
+        const ms = Date.parse(item.nextShowAt);
+        if (Number.isFinite(ms) && ms > Date.now() - 60000 && ms < earliestMs) {
+          earliestMs = ms;
+          earliestShowIso = item.nextShowAt;
+        }
+      }
+    }
+
+    if (dom.statMovies) dom.statMovies.textContent = String(running.length);
+    if (dom.statScreens) dom.statScreens.textContent = `${Math.min(screenKeys.size, 8)} / 8`;
+    if (dom.statShows) {
+      dom.statShows.textContent = totalShows > 0 ? String(totalShows) : String(running.length);
+    }
+    if (dom.statShowsSub) {
+      dom.statShowsSub.textContent = earliestShowIso
+        ? formatNextShowSummary(earliestShowIso)
+        : 'Upcoming online slots';
+    }
+    if (dom.statSoon) dom.statSoon.textContent = String(soon.length);
+  }
+
+  function renderTheaterFilterBar(openings) {
+    if (!dom.theaterFilterBar) return;
+    dom.theaterFilterBar.innerHTML = '';
+
+    const counts = new Map();
+    const newByTheater = new Set();
+    for (const t of KARUR_THEATERS) counts.set(t, 0);
+
+    for (const item of openings) {
+      const itemNew = isItemNewActive(item);
+      const newSet = new Set(Array.isArray(item.newTheaters) ? item.newTheaters : []);
+      for (const rawT of Array.isArray(item.theaters) ? item.theaters : []) {
+        const canonical = matchCanonicalTheater(rawT) || rawT;
+        if (counts.has(canonical)) {
+          counts.set(canonical, counts.get(canonical) + 1);
+        }
+        if (itemNew && (newSet.has(canonical) || newSet.has(rawT))) {
+          newByTheater.add(canonical);
+        }
+      }
+    }
+
+    const frag = document.createDocumentFragment();
+    const makeChip = (label, value, count, hasNew, isLiveTheater) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = selectedTheater === value;
+      btn.className = `theater-filter-btn${active ? ' active' : ''}${hasNew ? ' has-new' : ''}${
+        isLiveTheater ? ' has-live' : ''
+      }`;
+      btn.dataset.theater = value;
+
+      if (value !== 'all') {
+        const dot = document.createElement('span');
+        dot.className = 'tf-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        btn.appendChild(dot);
+      }
+
+      const textSpan = document.createElement('span');
+      textSpan.textContent = label;
+      btn.appendChild(textSpan);
+
+      const countSpan = document.createElement('span');
+      countSpan.className = 'tf-count';
+      countSpan.textContent = String(count);
+      btn.appendChild(countSpan);
+
+      btn.addEventListener('click', () => {
+        selectedTheater = value === selectedTheater && value !== 'all' ? 'all' : value;
+        render(currentData, { fromNetwork: false });
+      });
+      return btn;
+    };
+
+    frag.appendChild(makeChip('All Theaters', 'all', openings.length, false, openings.length > 0));
+    for (const theater of KARUR_THEATERS) {
+      const count = counts.get(theater) || 0;
+      frag.appendChild(
+        makeChip(theater, theater, count, newByTheater.has(theater), count > 0)
+      );
+    }
+    dom.theaterFilterBar.appendChild(frag);
+  }
+
   function render(data, options = {}) {
     const rawOpenings = Array.isArray(data?.openings) ? data.openings : [];
     const openings = rawOpenings.filter(isItemActive);
+
+    if (Number(data?.scanIntervalMs) > 0) {
+      scanIntervalMs = Number(data.scanIntervalMs);
+    }
 
     currentData = {
       lastChecked: data?.lastChecked || null,
@@ -560,6 +1056,10 @@
         : 'Last Checked: Syncing baseline';
     }
 
+    updateNextScanCountdown();
+    renderRadarStats(openings);
+    renderTheaterFilterBar(openings);
+    renderActivityFeed();
     updateDoomsdayTheme(openings, data?.doomsdayThemeUntil);
 
     const visible = filterOpenings(openings, activeTab);
@@ -567,7 +1067,10 @@
 
     if (visible.length === 0) {
       dom.emptyState.classList.remove('hidden');
-      if (activeTab === 'new') {
+      if (searchQuery || selectedTheater !== 'all') {
+        dom.emptyState.textContent =
+          'No movies match your current theater/search filter. Clear filters to see all listings.';
+      } else if (activeTab === 'new') {
         dom.emptyState.textContent =
           'No new movie releases detected yet. Monitoring live...';
       } else if (activeTab === 'soon') {
@@ -755,6 +1258,8 @@
 
   function handleNewReleasesDetected(newReleases, options = {}) {
     if (!Array.isArray(newReleases) || newReleases.length === 0) return;
+    appendActivityRelease(newReleases);
+    playRadarChime(newReleases.some((r) => Boolean(r.isDoomsday)));
     const summary = newReleases
       .map((item) => {
         const theaters =
@@ -780,7 +1285,9 @@
     if (typeof EventSource === 'undefined' || eventsSource) return;
     try {
       eventsSource = new EventSource('/api/events');
+      eventsSource.onopen = () => updateSseStatus(true);
       eventsSource.addEventListener('scan-update', (event) => {
+        updateSseStatus(true);
         try {
           const payload = JSON.parse(event.data);
           if (!payload || !payload.ok) return;
@@ -790,6 +1297,7 @@
               JSON.stringify({
                 ok: true,
                 lastChecked: payload.lastChecked || null,
+                scanIntervalMs: payload.scanIntervalMs || scanIntervalMs,
                 doomsdayThemeUntil: payload.doomsdayThemeUntil || null,
                 openings: payload.openings || [],
               })
@@ -818,6 +1326,7 @@
         }
       });
       eventsSource.onerror = () => {
+        updateSseStatus(false);
         if (eventsSource && eventsSource.readyState === 2) {
           eventsSource.close();
           eventsSource = null;
@@ -825,6 +1334,7 @@
         }
       };
     } catch {
+      updateSseStatus(false);
       eventsSource = null;
     }
   }
@@ -1003,9 +1513,41 @@
     dom.checkNowBtn?.addEventListener('click', runManualCheck);
     dom.enableNotificationsBtn?.addEventListener('click', handleEnableNotifications);
     dom.testAlertBtn?.addEventListener('click', handleTestAlert);
+
+    dom.soundToggleBtn?.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      try {
+        localStorage.setItem(SOUND_KEY, soundEnabled ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      updateSoundButtonUi();
+      if (soundEnabled) playRadarChime(false);
+    });
+
+    dom.movieSearchInput?.addEventListener('input', (e) => {
+      searchQuery = String(e?.target?.value || '').trim();
+      render(currentData, { fromNetwork: false });
+    });
+
+    dom.sortSelect?.addEventListener('change', (e) => {
+      sortBy = String(e?.target?.value || 'priority');
+      render(currentData, { fromNetwork: false });
+    });
+
+    dom.clearActivityBtn?.addEventListener('click', () => {
+      saveActivityFeed([]);
+      renderActivityFeed();
+    });
   }
 
   async function init() {
+    try {
+      soundEnabled = localStorage.getItem(SOUND_KEY) === '1';
+    } catch {
+      soundEnabled = false;
+    }
+    updateSoundButtonUi();
     bindEvents();
     updateNotificationButtonState();
 
@@ -1040,6 +1582,10 @@
         }
       };
       setTimeout(quickSync, 500);
+    }
+
+    if (dom.nextScanText) {
+      setInterval(updateNextScanCountdown, 1000);
     }
 
     setInterval(() => {
