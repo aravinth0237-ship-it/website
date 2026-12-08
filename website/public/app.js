@@ -2,7 +2,11 @@
   const WEBSITE_URL = 'https://karurcinemas.com';
   const CACHE_KEY = 'kc_tracker_state_v4';
   const DOOMSDAY_THEME_KEY = 'kc_doomsday_theme_until_v1';
+  const PINNED_THEATERS_KEY = 'kc_pinned_theaters_v1';
   const DAY_MS = 24 * 60 * 60 * 1000;
+  const LONG_PRESS_MS = 450;
+  const LONG_PRESS_FEEDBACK_MS = 70;
+  const LONG_PRESS_MOVE_THRESHOLD_PX = 8;
   const KARUR_THEATERS = [
     'Ajantha',
     'Ellora',
@@ -25,6 +29,10 @@
 
   let activeTab = 'all';
   let selectedTheater = 'all';
+  let pinnedTheaters = loadPinnedTheaters();
+  let cancelActiveLongPress = null;
+  let suppressNextBarClick = false;
+  let suppressResetTimer = null;
   let sseConnected = false;
   let currentData = { lastChecked: null, doomsdayThemeUntil: null, openings: [] };
   let toastTimer = null;
@@ -545,8 +553,209 @@
     return card;
   }
 
-  function renderTheaterFilterBar(openings) {
+  function loadPinnedTheaters() {
+    try {
+      const raw = localStorage.getItem(PINNED_THEATERS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const valid = [];
+      const seen = new Set();
+      for (const entry of parsed) {
+        const canonical = matchCanonicalTheater(entry) || String(entry || '').trim();
+        if (canonical && KARUR_THEATERS.includes(canonical) && !seen.has(canonical)) {
+          seen.add(canonical);
+          valid.push(canonical);
+        }
+      }
+      return valid;
+    } catch {
+      return [];
+    }
+  }
+
+  function savePinnedTheaters() {
+    try {
+      if (pinnedTheaters.length > 0) {
+        localStorage.setItem(PINNED_THEATERS_KEY, JSON.stringify(pinnedTheaters));
+      } else {
+        localStorage.removeItem(PINNED_THEATERS_KEY);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function getOrderedTheaters() {
+    if (!pinnedTheaters.length) return KARUR_THEATERS;
+    const pinnedSet = new Set(pinnedTheaters);
+    const orderedPinned = pinnedTheaters.filter((t) => KARUR_THEATERS.includes(t));
+    const unpinned = KARUR_THEATERS.filter((t) => !pinnedSet.has(t));
+    return [...orderedPinned, ...unpinned];
+  }
+
+  function clearSuppressedClickSoon(delayMs = 350) {
+    clearTimeout(suppressResetTimer);
+    suppressResetTimer = setTimeout(() => {
+      suppressNextBarClick = false;
+    }, delayMs);
+  }
+
+  function resetSuppressedClickNow() {
+    clearTimeout(suppressResetTimer);
+    suppressNextBarClick = false;
+  }
+
+  function togglePinnedTheater(theater) {
+    if (!theater || theater === 'all') return;
+    const isCurrentlyPinned = pinnedTheaters.includes(theater);
+    const nowPinned = !isCurrentlyPinned;
+    pinnedTheaters = nowPinned
+      ? [...pinnedTheaters, theater]
+      : pinnedTheaters.filter((t) => t !== theater);
+    savePinnedTheaters();
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(30);
+      }
+    } catch {
+      // ignore vibration errors
+    }
+
+    renderTheaterFilterBar(currentData.openings, { scrollToStart: nowPinned });
+    showToast(
+      nowPinned
+        ? `Pinned ${theater} to front • Long press again to unpin`
+        : `Unpinned ${theater}`
+    );
+  }
+
+  function attachLongPressHandlers(btn, theater) {
+    let pressTimer = null;
+    let feedbackTimer = null;
+    let pressing = false;
+    let triggered = false;
+    let lastPointerType = '';
+    let startX = 0;
+    let startY = 0;
+
+    const cleanup = () => {
+      clearTimeout(pressTimer);
+      clearTimeout(feedbackTimer);
+      pressTimer = null;
+      feedbackTimer = null;
+      pressing = false;
+      btn.classList.remove('is-pressing');
+      if (cancelActiveLongPress === cleanup) {
+        cancelActiveLongPress = null;
+      }
+    };
+
+    const begin = (clientX, clientY) => {
+      resetSuppressedClickNow();
+      cancelActiveLongPress?.();
+      pressing = true;
+      triggered = false;
+      startX = Number(clientX) || 0;
+      startY = Number(clientY) || 0;
+      cancelActiveLongPress = cleanup;
+
+      feedbackTimer = setTimeout(() => {
+        if (pressing) {
+          btn.classList.add('is-pressing');
+        }
+      }, LONG_PRESS_FEEDBACK_MS);
+
+      pressTimer = setTimeout(() => {
+        if (!pressing) return;
+        triggered = true;
+        suppressNextBarClick = true;
+        clearTimeout(suppressResetTimer);
+        suppressResetTimer = setTimeout(() => {
+          suppressNextBarClick = false;
+        }, typeof document.addEventListener === 'function' ? 15000 : 1500);
+        cleanup();
+        togglePinnedTheater(theater);
+      }, LONG_PRESS_MS);
+    };
+
+    const maybeCancelOnMove = (clientX, clientY) => {
+      if (!pressing) return;
+      const dx = (Number(clientX) || 0) - startX;
+      const dy = (Number(clientY) || 0) - startY;
+      if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_THRESHOLD_PX) {
+        cleanup();
+      }
+    };
+
+    const finish = () => {
+      if (triggered) {
+        clearSuppressedClickSoon(350);
+        triggered = false;
+      }
+      cleanup();
+    };
+
+    btn.addEventListener('pointerdown', (e) => {
+      lastPointerType = e?.pointerType || '';
+      if (e && e.pointerType === 'mouse' && e.button !== undefined && e.button !== 0) return;
+      begin(e?.clientX, e?.clientY);
+    });
+    btn.addEventListener('pointermove', (e) => {
+      maybeCancelOnMove(e?.clientX, e?.clientY);
+    });
+    btn.addEventListener('pointerup', finish);
+    btn.addEventListener('pointercancel', cleanup);
+
+    if (typeof PointerEvent === 'undefined') {
+      btn.addEventListener('touchstart', (e) => {
+        lastPointerType = 'touch';
+        const touch = e?.touches?.[0];
+        begin(touch?.clientX, touch?.clientY);
+      });
+      btn.addEventListener('touchmove', (e) => {
+        const touch = e?.touches?.[0];
+        maybeCancelOnMove(touch?.clientX, touch?.clientY);
+      });
+      btn.addEventListener('touchend', finish);
+      btn.addEventListener('touchcancel', cleanup);
+
+      btn.addEventListener('mousedown', (e) => {
+        lastPointerType = 'mouse';
+        if (e && e.button !== undefined && e.button !== 0) return;
+        begin(e?.clientX, e?.clientY);
+      });
+      btn.addEventListener('mousemove', (e) => {
+        maybeCancelOnMove(e?.clientX, e?.clientY);
+      });
+      btn.addEventListener('mouseup', finish);
+      btn.addEventListener('mouseleave', cleanup);
+    }
+
+    btn.addEventListener('contextmenu', (e) => {
+      if (
+        pressing ||
+        triggered ||
+        suppressNextBarClick ||
+        (lastPointerType && lastPointerType !== 'mouse')
+      ) {
+        e?.preventDefault?.();
+      }
+    });
+
+    btn.addEventListener('keydown', (e) => {
+      if (e && (e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault?.();
+        togglePinnedTheater(theater);
+      }
+    });
+  }
+
+  function renderTheaterFilterBar(openings, options = {}) {
     if (!dom.theaterFilterBar) return;
+    cancelActiveLongPress?.();
+    const prevScrollLeft = Number(dom.theaterFilterBar.scrollLeft) || 0;
     dom.theaterFilterBar.innerHTML = '';
 
     const counts = new Map();
@@ -567,21 +776,44 @@
       }
     }
 
+    const pinnedSet = new Set(pinnedTheaters);
     const frag = document.createDocumentFragment();
-    const makeChip = (label, value, count, hasNew, isLiveTheater) => {
+    const makeChip = (label, value, count, hasNew, isLiveTheater, isPinned) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       const active = selectedTheater === value;
       btn.className = `theater-filter-btn${active ? ' active' : ''}${hasNew ? ' has-new' : ''}${
         isLiveTheater ? ' has-live' : ''
-      }`;
+      }${isPinned ? ' is-pinned' : ''}`;
       btn.dataset.theater = value;
 
       if (value !== 'all') {
+        btn.dataset.pinned = isPinned ? 'true' : 'false';
+        btn.title = isPinned
+          ? 'Pinned • Tap to filter • Long press to unpin'
+          : 'Tap to filter • Long press to pin first';
+        btn.setAttribute(
+          'aria-label',
+          isPinned
+            ? `${label} (${count}), pinned. Long press to unpin`
+            : `${label} (${count}). Long press to pin`
+        );
+
         const dot = document.createElement('span');
         dot.className = 'tf-dot';
         dot.setAttribute('aria-hidden', 'true');
         btn.appendChild(dot);
+
+        if (isPinned) {
+          const pinIcon = document.createElement('span');
+          pinIcon.className = 'tf-pin-icon';
+          pinIcon.setAttribute('aria-hidden', 'true');
+          pinIcon.innerHTML =
+            '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">' +
+            '<path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a5.927 5.927 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707-.195-.195.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a5.922 5.922 0 0 1 1.013.16l3.134-3.133a2.772 2.772 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146z"/>' +
+            '</svg>';
+          btn.appendChild(pinIcon);
+        }
       }
 
       const textSpan = document.createElement('span');
@@ -593,21 +825,42 @@
       countSpan.textContent = String(count);
       btn.appendChild(countSpan);
 
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        if (suppressNextBarClick) {
+          resetSuppressedClickNow();
+          e?.preventDefault?.();
+          return;
+        }
         selectedTheater = value === selectedTheater && value !== 'all' ? 'all' : value;
         render(currentData, { fromNetwork: false });
       });
+
+      if (value !== 'all') {
+        attachLongPressHandlers(btn, value);
+      }
+
       return btn;
     };
 
-    frag.appendChild(makeChip('All Theaters', 'all', openings.length, false, openings.length > 0));
-    for (const theater of KARUR_THEATERS) {
+    frag.appendChild(makeChip('All Theaters', 'all', openings.length, false, openings.length > 0, false));
+    for (const theater of getOrderedTheaters()) {
       const count = counts.get(theater) || 0;
       frag.appendChild(
-        makeChip(theater, theater, count, newByTheater.has(theater), count > 0)
+        makeChip(theater, theater, count, newByTheater.has(theater), count > 0, pinnedSet.has(theater))
       );
     }
     dom.theaterFilterBar.appendChild(frag);
+
+    if (prevScrollLeft > 0) {
+      dom.theaterFilterBar.scrollLeft = prevScrollLeft;
+    }
+    if (options.scrollToStart) {
+      if (typeof dom.theaterFilterBar.scrollTo === 'function') {
+        dom.theaterFilterBar.scrollTo({ left: 0, behavior: 'smooth' });
+      } else {
+        dom.theaterFilterBar.scrollLeft = 0;
+      }
+    }
   }
 
   function render(data, options = {}) {
@@ -1048,6 +1301,39 @@
       btn.addEventListener('click', () => {
         setActiveTab(btn.dataset.tab || 'all');
       });
+    }
+
+    if (dom.theaterFilterBar) {
+      dom.theaterFilterBar.addEventListener('scroll', () => {
+        cancelActiveLongPress?.();
+      });
+      dom.theaterFilterBar.addEventListener(
+        'click',
+        (e) => {
+          if (suppressNextBarClick) {
+            resetSuppressedClickNow();
+            e?.preventDefault?.();
+            e?.stopPropagation?.();
+          }
+        },
+        true
+      );
+    }
+
+    if (typeof document.addEventListener === 'function') {
+      const handleGlobalPointerRelease = () => {
+        cancelActiveLongPress?.();
+        if (suppressNextBarClick) {
+          clearSuppressedClickSoon(350);
+        }
+      };
+      document.addEventListener('pointerup', handleGlobalPointerRelease);
+      document.addEventListener('pointercancel', () => cancelActiveLongPress?.());
+      if (typeof PointerEvent === 'undefined') {
+        document.addEventListener('touchend', handleGlobalPointerRelease);
+        document.addEventListener('touchcancel', () => cancelActiveLongPress?.());
+        document.addEventListener('mouseup', handleGlobalPointerRelease);
+      }
     }
 
     dom.checkNowBtn?.addEventListener('click', runManualCheck);

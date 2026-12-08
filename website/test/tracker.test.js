@@ -2749,3 +2749,393 @@ test('Streamlined dashboard highlights rate and theater names, omits clutter con
     .click();
   assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 2);
 });
+
+test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe, suppresses post-hold click, and persists across reloads', async () => {
+  const publicDir = path.join(__dirname, '..', 'public');
+  const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
+  const cssCode = fs.readFileSync(path.join(publicDir, 'styles.css'), 'utf8');
+
+  assert.match(cssCode, /\.theater-filter-btn\.is-pinned\s*\{/);
+  assert.match(cssCode, /\.theater-filter-btn\.is-pressing\s*\{/);
+  assert.match(cssCode, /\.tf-pin-icon\s*\{/);
+
+  function createClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) =>
+        force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : force ? set.add(c) : set.delete(c),
+      contains: (c) => set.has(c),
+    };
+  }
+
+  function createElement(tagName) {
+    return {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      className: '',
+      textContent: '',
+      title: '',
+      scrollLeft: 0,
+      _innerHTML: '',
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(val) {
+        this._innerHTML = String(val || '');
+        if (!this._innerHTML) this.children = [];
+      },
+      dataset: {},
+      attributes: {},
+      children: [],
+      parentNode: null,
+      listeners: {},
+      captureListeners: {},
+      classList: createClassList(),
+      scrollToCalls: [],
+      scrollTo(opts) {
+        this.scrollToCalls.push(opts);
+        if (opts && typeof opts.left === 'number') this.scrollLeft = opts.left;
+      },
+      setAttribute(name, val) {
+        this.attributes[name] = String(val);
+        if (name === 'class') this.className = String(val);
+      },
+      appendChild(child) {
+        if (!child) return child;
+        if (child.isFragment) {
+          for (const item of child.children) {
+            item.parentNode = this;
+            this.children.push(item);
+          }
+          child.children = [];
+          return child;
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      addEventListener(type, fn, useCapture) {
+        const targetMap = useCapture ? this.captureListeners : this.listeners;
+        if (!targetMap[type]) targetMap[type] = [];
+        targetMap[type].push(fn);
+      },
+      dispatch(type, eventObj = {}) {
+        const event = {
+          type,
+          target: this,
+          defaultPrevented: false,
+          propagationStopped: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+          stopPropagation() {
+            this.propagationStopped = true;
+          },
+          ...eventObj,
+        };
+        const ancestors = [];
+        let cur = this.parentNode;
+        while (cur) {
+          ancestors.unshift(cur);
+          cur = cur.parentNode;
+        }
+        for (const anc of ancestors) {
+          for (const fn of anc.captureListeners?.[type] || []) {
+            fn(event);
+          }
+          if (event.propagationStopped) return event;
+        }
+        for (const fn of this.listeners?.[type] || []) {
+          fn(event);
+        }
+        return event;
+      },
+      click() {
+        return this.dispatch('click');
+      },
+      closest() {
+        return null;
+      },
+      querySelectorAllByClass(cls) {
+        const matches = [];
+        const walk = (node) => {
+          for (const child of node.children || []) {
+            if (String(child.className || '').split(/\s+/).includes(cls)) {
+              matches.push(child);
+            }
+            walk(child);
+          }
+        };
+        walk(this);
+        return matches;
+      },
+    };
+  }
+
+  const sharedStorage = new Map();
+  const vibrated = [];
+
+  function bootApp() {
+    const ids = new Map();
+    for (const id of [
+      'doomsday-banner',
+      'meta-theme-color',
+      'last-checked-text',
+      'live-stream-pill',
+      'live-stream-label',
+      'cards-grid',
+      'empty-state',
+      'count-all',
+      'count-new',
+      'count-soon',
+      'theater-filter-bar',
+      'check-now-btn',
+      'enable-notifications-btn',
+      'toast-bar',
+    ]) {
+      ids.set(id, createElement('div'));
+    }
+
+    const tabButtons = ['all', 'new', 'soon'].map((tab) => {
+      const btn = createElement('button');
+      btn.dataset.tab = tab;
+      if (tab === 'all') btn.classList.add('active');
+      return btn;
+    });
+
+    const docListeners = {};
+    const doc = {
+      documentElement: createElement('html'),
+      getElementById: (id) => ids.get(id) || null,
+      querySelectorAll: (sel) => (sel === '.tab-btn' ? tabButtons : []),
+      addEventListener(type, fn) {
+        if (!docListeners[type]) docListeners[type] = [];
+        docListeners[type].push(fn);
+      },
+      dispatch(type) {
+        for (const fn of docListeners[type] || []) {
+          fn({ type, preventDefault() {} });
+        }
+      },
+      createElement,
+      createDocumentFragment: () => ({
+        isFragment: true,
+        children: [],
+        appendChild(c) {
+          this.children.push(c);
+          return c;
+        },
+      }),
+    };
+
+    const sandbox = {
+      window: { location: { search: '', origin: 'http://localhost:3000' }, open: () => {}, atob: () => '' },
+      document: doc,
+      URL,
+      URLSearchParams,
+      AbortController,
+      Date,
+      Set,
+      Map,
+      Array,
+      Number,
+      String,
+      Boolean,
+      JSON,
+      Math,
+      localStorage: {
+        getItem: (k) => (sharedStorage.has(k) ? sharedStorage.get(k) : null),
+        setItem: (k, v) => sharedStorage.set(k, String(v)),
+        removeItem: (k) => sharedStorage.delete(k),
+      },
+      navigator: {
+        maxTouchPoints: 5,
+        vibrate: (ms) => vibrated.push(ms),
+      },
+      fetch: async () => ({
+        ok: true,
+        json: async () => ({
+          ok: true,
+          lastChecked: new Date().toISOString(),
+          scanIntervalMs: 120000,
+          openings: [
+            {
+              id: 'm1',
+              title: 'Coolie',
+              theaters: ['Kavithalaya'],
+              screens: ['Kavithalaya 4K'],
+              bookingUrl: 'https://karurcinemas.com/movies/coolie',
+              isLive: true,
+            },
+            {
+              id: 'm2',
+              title: 'Train',
+              theaters: ['Ellora', 'Ajantha'],
+              screens: ['Ellora 4K', 'Ajantha 4K'],
+              bookingUrl: 'https://karurcinemas.com/movies/train',
+              isLive: true,
+            },
+          ],
+        }),
+      }),
+      setTimeout,
+      clearTimeout,
+      setInterval: () => 0,
+      clearInterval: () => {},
+    };
+
+    vm.runInNewContext(appCode, sandbox);
+    return { ids, doc };
+  }
+
+  const getTheaterOrder = (ids) =>
+    ids
+      .get('theater-filter-bar')
+      .querySelectorAllByClass('theater-filter-btn')
+      .map((b) => b.dataset.theater);
+
+  const findChip = (ids, theater) =>
+    ids
+      .get('theater-filter-bar')
+      .querySelectorAllByClass('theater-filter-btn')
+      .find((b) => b.dataset.theater === theater);
+
+  const session1 = bootApp();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  assert.deepEqual(getTheaterOrder(session1.ids), [
+    'all',
+    'Ajantha',
+    'Ellora',
+    'Thinnappa',
+    'Amutha',
+    'PonAmutha',
+    'Kalaiarangam',
+    'Kavithalaya',
+  ]);
+
+  // 1. Horizontal swipe movement (>8px) cancels long press so swiping never accidentally pins
+  const bar1 = session1.ids.get('theater-filter-bar');
+  bar1.scrollLeft = 180;
+  const kavSwipeBtn = findChip(session1.ids, 'Kavithalaya');
+  kavSwipeBtn.dispatch('pointerdown', { pointerType: 'touch', clientX: 200, clientY: 50 });
+  kavSwipeBtn.dispatch('pointermove', { pointerType: 'touch', clientX: 180, clientY: 51 });
+  await new Promise((resolve) => setTimeout(resolve, 480));
+  assert.equal(findChip(session1.ids, 'Kavithalaya').dataset.pinned, 'false');
+  assert.equal(getTheaterOrder(session1.ids)[7], 'Kavithalaya');
+
+  // 2. Scroll event on bar also cancels active long press
+  const elloraScrollBtn = findChip(session1.ids, 'Ellora');
+  elloraScrollBtn.dispatch('pointerdown', { pointerType: 'touch', clientX: 100, clientY: 50 });
+  bar1.dispatch('scroll');
+  await new Promise((resolve) => setTimeout(resolve, 480));
+  assert.equal(findChip(session1.ids, 'Ellora').dataset.pinned, 'false');
+
+  // 3. Quick tap (<450ms) does not pin and still filters normally
+  elloraScrollBtn.dispatch('pointerdown', { pointerType: 'touch', clientX: 100, clientY: 50 });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  elloraScrollBtn.dispatch('pointerup', { pointerType: 'touch', clientX: 100, clientY: 50 });
+  elloraScrollBtn.click();
+  assert.equal(findChip(session1.ids, 'Ellora').dataset.pinned, 'false');
+  assert.equal(session1.ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 1);
+  // Clear filter back to All
+  findChip(session1.ids, 'Ellora').click();
+  assert.equal(session1.ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 2);
+
+  // 4. Long pressing 'All Theaters' does not pin it
+  const allBtn = findChip(session1.ids, 'all');
+  allBtn.dispatch('pointerdown', { pointerType: 'touch', clientX: 20, clientY: 50 });
+  await new Promise((resolve) => setTimeout(resolve, 480));
+  assert.equal(allBtn.dataset.pinned, undefined);
+
+  // 5. Long pressing Kavithalaya (>=450ms) pins it to front, shows pin icon & toast, scrolls to start, and suppresses trailing click
+  const kavBtn = findChip(session1.ids, 'Kavithalaya');
+  kavBtn.dispatch('pointerdown', { pointerType: 'touch', clientX: 260, clientY: 50 });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(kavBtn.classList.contains('is-pressing'), true);
+  await new Promise((resolve) => setTimeout(resolve, 380));
+
+  assert.deepEqual(getTheaterOrder(session1.ids), [
+    'all',
+    'Kavithalaya',
+    'Ajantha',
+    'Ellora',
+    'Thinnappa',
+    'Amutha',
+    'PonAmutha',
+    'Kalaiarangam',
+  ]);
+  const pinnedKav = findChip(session1.ids, 'Kavithalaya');
+  assert.equal(pinnedKav.dataset.pinned, 'true');
+  assert.ok(String(pinnedKav.className).split(/\s+/).includes('is-pinned'));
+  assert.equal(pinnedKav.querySelectorAllByClass('tf-pin-icon').length, 1);
+  assert.match(session1.ids.get('toast-bar').textContent, /Pinned Kavithalaya/);
+  assert.equal(bar1.scrollLeft, 0);
+  assert.ok(vibrated.length >= 1);
+
+  // Trailing finger release + synthetic click must NOT filter cards to Kavithalaya
+  session1.doc.dispatch('pointerup');
+  pinnedKav.click();
+  assert.equal(session1.ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 2);
+
+  // 6. Pinning a second theater (Ellora) places it after Kavithalaya in pin order
+  const elloraPinBtn = findChip(session1.ids, 'Ellora');
+  elloraPinBtn.dispatch('pointerdown', { pointerType: 'touch', clientX: 150, clientY: 50 });
+  await new Promise((resolve) => setTimeout(resolve, 480));
+  session1.doc.dispatch('pointerup');
+  assert.deepEqual(getTheaterOrder(session1.ids), [
+    'all',
+    'Kavithalaya',
+    'Ellora',
+    'Ajantha',
+    'Thinnappa',
+    'Amutha',
+    'PonAmutha',
+    'Kalaiarangam',
+  ]);
+
+  // 7. Subsequent normal tap after long-press finishes filters movies normally
+  await new Promise((resolve) => setTimeout(resolve, 380));
+  findChip(session1.ids, 'Kavithalaya').click();
+  assert.equal(session1.ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 1);
+  assert.equal(
+    session1.ids.get('cards-grid').querySelectorAllByClass('movie-title')[0].textContent,
+    'Coolie'
+  );
+
+  // 8. Reloading app restores pinned theaters from localStorage in exact order
+  const session2 = bootApp();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(getTheaterOrder(session2.ids), [
+    'all',
+    'Kavithalaya',
+    'Ellora',
+    'Ajantha',
+    'Thinnappa',
+    'Amutha',
+    'PonAmutha',
+    'Kalaiarangam',
+  ]);
+  assert.equal(findChip(session2.ids, 'Kavithalaya').dataset.pinned, 'true');
+  assert.equal(findChip(session2.ids, 'Ellora').dataset.pinned, 'true');
+
+  // 9. Long pressing pinned Kavithalaya unpins it and restores default slot
+  const pinnedKav2 = findChip(session2.ids, 'Kavithalaya');
+  pinnedKav2.dispatch('pointerdown', { pointerType: 'touch', clientX: 90, clientY: 50 });
+  await new Promise((resolve) => setTimeout(resolve, 480));
+  session2.doc.dispatch('pointerup');
+  assert.deepEqual(getTheaterOrder(session2.ids), [
+    'all',
+    'Ellora',
+    'Ajantha',
+    'Thinnappa',
+    'Amutha',
+    'PonAmutha',
+    'Kalaiarangam',
+    'Kavithalaya',
+  ]);
+  assert.equal(findChip(session2.ids, 'Kavithalaya').dataset.pinned, 'false');
+  assert.match(session2.ids.get('toast-bar').textContent, /Unpinned Kavithalaya/);
+  assert.deepEqual(JSON.parse(sharedStorage.get('kc_pinned_theaters_v1')), ['Ellora']);
+});
