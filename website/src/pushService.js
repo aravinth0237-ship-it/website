@@ -5,7 +5,7 @@ const {
   loadVapidSync,
   saveVapidSync,
 } = require('./stateStore');
-const { WEBSITE_URL, resolveNotificationUrl } = require('./config');
+const { resolveNotificationUrl } = require('./config');
 
 let initialized = false;
 let cachedPublicKey = '';
@@ -116,10 +116,10 @@ function formatReleaseDateLabel(rawDate) {
 }
 
 /**
- * Triggers Web Push notifications ONLY when a brand-new movie/theater/Coming Soon update enters New Updates:
+ * Triggers Web Push notifications ONLY when a brand-new running opening enters New Updates:
  * - Avengers: Doomsday (tickets open) -> 5 separate urgent push notifications, 2 seconds apart.
- * - Coming Soon added or updated -> 1 clean Coming Soon push notification.
- * - Normal new movies -> 1 clean push notification.
+ * - Coming Soon notifications (if triggered) -> 1 clean Coming Soon push notification opening ?tab=soon.
+ * - Normal new openings -> 1 clean push notification opening ?tab=new inside the tracker website.
  */
 async function notifyNewOpening(
   { movie, addedTheaters, isDoomsday, isComingSoon, eventType, updatedFields, releaseDate },
@@ -128,7 +128,7 @@ async function notifyNewOpening(
   const theatersList =
     addedTheaters && addedTheaters.length > 0 ? addedTheaters : movie.theaters || [];
   const theaterText = theatersList.length > 0 ? theatersList.join(', ') : 'Karur Cinemas';
-  const targetUrl = resolveNotificationUrl(movie, addedTheaters);
+  const bookingUrl = resolveNotificationUrl(movie, addedTheaters);
   const batchId = Date.now();
 
   if (isDoomsday) {
@@ -137,14 +137,17 @@ async function notifyNewOpening(
     for (let i = 1; i <= 5; i += 1) {
       const payload = {
         title: `🚨 URGENT (${i}/5): ${movie.title} — Bookings LIVE!`,
-        body: `${movie.title} open at ${theaterText} in Karur! Book now at karurcinemas.com`,
+        body: `${movie.title} open at ${theaterText} in Karur! Tap to view in New Updates.`,
         icon: '/icons/icon-192.png',
         badge: '/icons/icon-192.png',
         tag: `doomsday-${movie.id}-${batchId}-${i}`,
         renotify: true,
         requireInteraction: true,
         urgent: true,
-        url: targetUrl,
+        tab: 'new',
+        movieId: movie?.id || '',
+        bookingUrl,
+        url: '/?tab=new',
       };
       results.push(await sendNotificationToAll(payload, options));
       if (i < 5 && delayMs > 0) {
@@ -186,7 +189,10 @@ async function notifyNewOpening(
       renotify: true,
       requireInteraction: false,
       urgent: false,
-      url: targetUrl,
+      tab: 'soon',
+      movieId: movie?.id || '',
+      bookingUrl,
+      url: '/?tab=soon',
     };
     const result = await sendNotificationToAll(payload, options);
     return { count: 1, results: [result] };
@@ -201,7 +207,10 @@ async function notifyNewOpening(
     renotify: true,
     requireInteraction: false,
     urgent: false,
-    url: targetUrl,
+    tab: 'new',
+    movieId: movie?.id || '',
+    bookingUrl,
+    url: '/?tab=new',
   };
   const result = await sendNotificationToAll(payload, options);
   return { count: 1, results: [result] };
@@ -217,7 +226,8 @@ async function sendTestAlert(options = {}) {
     renotify: true,
     requireInteraction: false,
     urgent: false,
-    url: WEBSITE_URL,
+    tab: 'all',
+    url: '/?tab=all',
   };
   const delivery = await sendNotificationToAll(payload, options);
   return { payload, ...delivery };

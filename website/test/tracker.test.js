@@ -375,7 +375,7 @@ test('Frontend UI & PWA files enforce 3-tab UI, zero Instagram/RSS, no Loading..
   // Exactly 3 tabs
   const tabMatches = html.match(/role="tab"/g) || [];
   assert.equal(tabMatches.length, 3);
-  assert.match(html, /All Updates/);
+  assert.match(html, /Movies/);
   assert.match(html, /New Updates/);
   assert.match(html, /Coming Soon/);
   assert.doesNotMatch(html, /Website Live/);
@@ -611,7 +611,7 @@ test('state.openings and push payloads preserve exact bookingUrl across baseline
       'https://karurcinemas.com/book/signal'
     );
 
-    // Push notification URL also targets movie.bookingUrl
+    // Push notification opens our own website's New Updates tab (never karurcinemas.com directly)
     const sent = [];
     await notifyNewOpening(
       {
@@ -624,7 +624,9 @@ test('state.openings and push payloads preserve exact bookingUrl across baseline
         sendNotification: async (_, body) => sent.push(JSON.parse(body)),
       }
     );
-    assert.equal(sent[0].url, 'https://karurcinemas.com/book/signal');
+    assert.equal(sent[0].url, '/?tab=new');
+    assert.equal(sent[0].tab, 'new');
+    assert.equal(sent[0].bookingUrl, 'https://karurcinemas.com/book/signal');
   } finally {
     appBundle.clearTimers();
     await new Promise((resolve) => server.close(resolve));
@@ -1502,7 +1504,7 @@ test('Closed movies are removed from state.openings on scan and pruned on /api/s
   }
 });
 
-test('Notification targets newly added theater URL and Frontend enforces 150h Doctor Doom green theme & 5x local alerts', async () => {
+test('Notification opens our website New Updates tab while preserving theater bookingUrl metadata, and Frontend enforces 150h Doomsday theme & 5x local alerts', async () => {
   const sentPayloads = [];
   await notifyNewOpening(
     {
@@ -1532,7 +1534,9 @@ test('Notification targets newly added theater URL and Frontend enforces 150h Do
     }
   );
   assert.equal(sentPayloads.length, 1);
-  assert.equal(sentPayloads[0].url, 'https://www.karurcinemas.com/movies/czo0OiJIS0FKIjs%3D');
+  assert.equal(sentPayloads[0].url, '/?tab=new');
+  assert.equal(sentPayloads[0].tab, 'new');
+  assert.equal(sentPayloads[0].bookingUrl, 'https://www.karurcinemas.com/movies/czo0OiJIS0FKIjs%3D');
 
   const publicDir = path.join(__dirname, '..', 'public');
   const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
@@ -2078,7 +2082,7 @@ test('Scanner protects live state during Nuxt maintenance mode and transient sho
   }
 });
 
-test('Coming Soon additions, metadata updates, and ticket-opening transitions trigger appropriate notifications with zero spam', async () => {
+test('Coming Soon movies stay in Coming Soon until running in theatre, then enter New Updates for 1 day and stay in Movies', async () => {
   const t0 = Date.parse('2026-12-07T08:00:00.000Z');
   const initialMovie = {
     id: 'makkal-kavalan',
@@ -2089,6 +2093,7 @@ test('Coming Soon additions, metadata updates, and ticket-opening transitions tr
     bookingUrl: 'https://karurcinemas.com/movies/makkal-kavalan',
     isComingSoon: false,
     hasOpenTickets: true,
+    releaseDate: '2026-12-04',
   };
 
   // 1. Baseline scan
@@ -2100,7 +2105,7 @@ test('Coming Soon additions, metadata updates, and ticket-opening transitions tr
   assert.equal(baseline.isBaseline, true);
   assert.equal(baseline.newNotifications.length, 0);
 
-  // 2. Coming Soon movie added -> Coming Soon notification + New Updates
+  // 2. Coming Soon movie added -> stays ONLY in Coming Soon (not New Updates, no notification)
   const soonMovieV1 = {
     id: 'jana-nayagan',
     title: 'Jana Nayagan',
@@ -2118,74 +2123,68 @@ test('Coming Soon additions, metadata updates, and ticket-opening transitions tr
     { ok: true, movies: [initialMovie, soonMovieV1] },
     t0 + 60000
   );
-  assert.equal(stepAdded.newNotifications.length, 1);
-  assert.equal(stepAdded.newNotifications[0].eventType, 'coming-soon-added');
-  assert.equal(stepAdded.newNotifications[0].isComingSoon, true);
+  assert.equal(stepAdded.newNotifications.length, 0);
+  const jnAdded = stepAdded.state.openings.find((o) => o.id === 'jana-nayagan');
+  assert.equal(jnAdded.isComingSoon, true);
+  assert.equal(jnAdded.isNew, false);
+  assert.equal(jnAdded.newUntil, null);
+  assert.deepEqual(jnAdded.notifiedTheaters, []);
 
-  const sentPayloads = [];
-  const fakeSender = async (_, bodyStr) => sentPayloads.push(JSON.parse(bodyStr));
-  const subs = [{ endpoint: 'https://push.example/sub1', keys: { p256dh: 'a', auth: 'b' } }];
-  await notifyNewOpening(stepAdded.newNotifications[0], {
-    subscriptions: subs,
-    sendNotification: fakeSender,
-  });
-  assert.equal(sentPayloads.length, 1);
-  assert.match(sentPayloads[0].title, /Coming Soon: Jana Nayagan/);
-  assert.match(sentPayloads[0].body, /Release: Dec 20, 2026/);
-  assert.equal(sentPayloads[0].url, 'https://karurcinemas.com/movies/jana-nayagan');
-
-  // 3. Repeat identical Coming Soon scan -> zero spam
-  const stepRepeat = applyScanResults(
-    stepAdded.state,
-    { ok: true, movies: [initialMovie, soonMovieV1] },
-    t0 + 120000
-  );
-  assert.equal(stepRepeat.newNotifications.length, 0);
-
-  // 4. Coming Soon movie updated (release date & poster changed) -> triggers Coming Soon Updated notification
-  const soonMovieV2 = {
+  // 3. Coming Soon movie opens advance bookings for Dec 25 while today is Dec 7 -> STILL stays in Coming Soon only
+  const soonBookable = {
     ...soonMovieV1,
     releaseDate: '2026-12-25',
-    poster: 'https://img.karur.test/jn-2.webp',
-  };
-  const stepUpdated = applyScanResults(
-    stepRepeat.state,
-    { ok: true, movies: [initialMovie, soonMovieV2] },
-    t0 + 180000
-  );
-  assert.equal(stepUpdated.newNotifications.length, 1);
-  assert.equal(stepUpdated.newNotifications[0].eventType, 'coming-soon-updated');
-  assert.deepEqual(stepUpdated.newNotifications[0].updatedFields, ['release date', 'poster']);
-
-  sentPayloads.length = 0;
-  await notifyNewOpening(stepUpdated.newNotifications[0], {
-    subscriptions: subs,
-    sendNotification: fakeSender,
-  });
-  assert.equal(sentPayloads.length, 1);
-  assert.match(sentPayloads[0].title, /Coming Soon Updated: Jana Nayagan/);
-  assert.match(sentPayloads[0].body, /Updated release date, poster/);
-  assert.match(sentPayloads[0].body, /Release: Dec 25, 2026/);
-
-  // 5. Coming Soon movie opens advance bookings at Thinnappa -> triggers New Tickets Open notification
-  const soonBookable = {
-    ...soonMovieV2,
+    nextShowAt: '2026-12-25T11:00:00+05:30',
+    upcomingShowtimes: [
+      {
+        id: 101,
+        theater: 'Thinnappa',
+        screen: 'Thinnappa Screen-1 4K Dolby Atmos',
+        startTime: '2026-12-25T11:00:00+05:30',
+        isPast: false,
+        onlineClosed: false,
+      },
+    ],
     theaters: ['Thinnappa'],
     screens: ['Thinnappa Screen-1 4K Dolby Atmos'],
     isComingSoon: true,
     hasOpenTickets: true,
   };
-  const stepTicketsOpen = applyScanResults(
-    stepUpdated.state,
+  const stepAdvanceOpen = applyScanResults(
+    stepAdded.state,
     { ok: true, movies: [initialMovie, soonBookable] },
-    t0 + 240000
+    t0 + 180000
   );
-  assert.equal(stepTicketsOpen.newNotifications.length, 1);
-  assert.equal(stepTicketsOpen.newNotifications[0].eventType, 'tickets-open');
-  assert.deepEqual(stepTicketsOpen.newNotifications[0].addedTheaters, ['Thinnappa']);
+  assert.equal(stepAdvanceOpen.newNotifications.length, 0);
+  const jnAdvance = stepAdvanceOpen.state.openings.find((o) => o.id === 'jana-nayagan');
+  assert.equal(jnAdvance.isComingSoon, true);
+  assert.equal(jnAdvance.isNew, false);
+  assert.deepEqual(jnAdvance.newTheaters, []);
+  assert.deepEqual(jnAdvance.notifiedTheaters, []);
 
-  sentPayloads.length = 0;
-  await notifyNewOpening(stepTicketsOpen.newNotifications[0], {
+  // 4. On Dec 25 (release/first-show day in IST), movie starts running -> moves out of Coming Soon into New Updates (24h) + Movies and notifies once
+  const tReleaseDay = Date.parse('2026-12-25T05:00:00+05:30');
+  const stepRunningDay = applyScanResults(
+    stepAdvanceOpen.state,
+    { ok: true, movies: [initialMovie, soonBookable] },
+    tReleaseDay
+  );
+  assert.equal(stepRunningDay.newNotifications.length, 1);
+  assert.equal(stepRunningDay.newNotifications[0].eventType, 'tickets-open');
+  assert.equal(stepRunningDay.newNotifications[0].isComingSoon, false);
+  assert.deepEqual(stepRunningDay.newNotifications[0].addedTheaters, ['Thinnappa']);
+
+  const jnRunning = stepRunningDay.state.openings.find((o) => o.id === 'jana-nayagan');
+  assert.equal(jnRunning.isComingSoon, false);
+  assert.equal(jnRunning.isNew, true);
+  assert.equal(Date.parse(jnRunning.newUntil) - tReleaseDay, NORMAL_NEW_DURATION_MS);
+  assert.deepEqual(jnRunning.newTheaters, ['Thinnappa']);
+  assert.deepEqual(jnRunning.notifiedTheaters, ['Thinnappa']);
+
+  const sentPayloads = [];
+  const fakeSender = async (_, bodyStr) => sentPayloads.push(JSON.parse(bodyStr));
+  const subs = [{ endpoint: 'https://push.example/sub1', keys: { p256dh: 'a', auth: 'b' } }];
+  await notifyNewOpening(stepRunningDay.newNotifications[0], {
     subscriptions: subs,
     sendNotification: fakeSender,
   });
@@ -2193,25 +2192,38 @@ test('Coming Soon additions, metadata updates, and ticket-opening transitions tr
   assert.match(sentPayloads[0].title, /New Tickets Open: Jana Nayagan/);
   assert.match(sentPayloads[0].body, /Thinnappa/);
 
-  // 6. On release day, same theater flips from upcoming to now_showing -> zero duplicate spam
+  // 5. Same day when API flips status to now_showing -> zero duplicate spam
   const nowShowingSameTheater = {
     ...soonBookable,
     isComingSoon: false,
     hasOpenTickets: true,
   };
-  const stepReleased = applyScanResults(
-    stepTicketsOpen.state,
+  const stepFlipped = applyScanResults(
+    stepRunningDay.state,
     { ok: true, movies: [initialMovie, nowShowingSameTheater] },
-    t0 + 300000
+    tReleaseDay + 3600000
   );
-  assert.equal(stepReleased.newNotifications.length, 0);
-  assert.equal(
-    stepReleased.state.openings.find((o) => o.id === 'jana-nayagan').isComingSoon,
-    false
+  assert.equal(stepFlipped.newNotifications.length, 0);
+  const jnFlipped = stepFlipped.state.openings.find((o) => o.id === 'jana-nayagan');
+  assert.equal(jnFlipped.isComingSoon, false);
+  assert.equal(jnFlipped.isNew, true);
+
+  // 6. After 25 hours (> 1 day): leaves New Updates, remains in Movies while running
+  const tAfter1Day = tReleaseDay + 25 * 60 * 60 * 1000;
+  const stepAfter1Day = applyScanResults(
+    stepFlipped.state,
+    { ok: true, movies: [initialMovie, nowShowingSameTheater] },
+    tAfter1Day
   );
+  assert.equal(stepAfter1Day.newNotifications.length, 0);
+  const jnAfter1Day = stepAfter1Day.state.openings.find((o) => o.id === 'jana-nayagan');
+  assert.equal(jnAfter1Day.isComingSoon, false);
+  assert.equal(jnAfter1Day.isNew, false);
+  assert.equal(jnAfter1Day.isLive, true);
+  assert.deepEqual(jnAfter1Day.newTheaters, []);
 });
 
-test('Frontend Coming Soon tab replaces Website Live, filters Coming Soon cards, and shows Coming Soon local notifications', async () => {
+test('Frontend keeps Coming Soon separate from Movies & New Updates tabs and ignores stale isNew on Coming Soon', async () => {
   const publicDir = path.join(__dirname, '..', 'public');
   const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
 
@@ -2302,7 +2314,6 @@ test('Frontend Coming Soon tab replaces Website Live, filters Coming Soon cards,
     'count-soon',
     'check-now-btn',
     'enable-notifications-btn',
-    'test-alert-btn',
     'toast-bar',
   ]) {
     ids.set(id, createElement('div'));
@@ -2375,11 +2386,10 @@ test('Frontend Coming Soon tab replaces Website Live, filters Coming Soon cards,
               {
                 id: 'jana-nayagan',
                 title: 'Jana Nayagan',
-                addedTheaters: [],
-                isComingSoon: true,
-                eventType: 'coming-soon-updated',
-                updatedFields: ['release date'],
-                releaseDate: '2026-12-25',
+                addedTheaters: ['Thinnappa'],
+                isComingSoon: false,
+                eventType: 'tickets-open',
+                releaseDate: '2026-12-20',
                 bookingUrl: 'https://karurcinemas.com/movies/jana-nayagan',
                 detectedAt: new Date().toISOString(),
               },
@@ -2398,14 +2408,14 @@ test('Frontend Coming Soon tab replaces Website Live, filters Coming Soon cards,
               {
                 id: 'jana-nayagan',
                 title: 'Jana Nayagan',
-                theaters: [],
-                screens: [],
+                theaters: ['Thinnappa'],
+                screens: ['Thinnappa Screen-1 4K Dolby Atmos'],
                 bookingUrl: 'https://karurcinemas.com/movies/jana-nayagan',
                 isLive: true,
                 isNew: true,
-                isComingSoon: true,
-                hasOpenTickets: false,
-                releaseDate: '2026-12-25',
+                isComingSoon: false,
+                hasOpenTickets: true,
+                releaseDate: '2026-12-20',
                 language: 'Tamil',
                 newUntil: new Date(Date.now() + 3600000).toISOString(),
               },
@@ -2455,8 +2465,18 @@ test('Frontend Coming Soon tab replaces Website Live, filters Coming Soon cards,
   vm.runInNewContext(appCode, sandbox);
   await new Promise((resolve) => setTimeout(resolve, 25));
 
-  assert.equal(ids.get('count-all').textContent, '2');
+  // Movies tab count excludes Coming Soon; New Updates count ignores Coming Soon even if isNew: true
+  assert.equal(ids.get('count-all').textContent, '1');
+  assert.equal(ids.get('count-new').textContent, '0');
   assert.equal(ids.get('count-soon').textContent, '1');
+
+  const moviesCards = ids.get('cards-grid').querySelectorAllByClass('movie-card');
+  assert.equal(moviesCards.length, 1);
+  assert.equal(moviesCards[0].querySelectorAllByClass('movie-title')[0].textContent, 'Makkal Kavalan');
+
+  // New Updates tab is empty while only Coming Soon is queued
+  tabButtons[1].click();
+  assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 0);
 
   // Switch to Coming Soon tab -> shows only Coming Soon movie
   tabButtons[2].click();
@@ -2469,12 +2489,15 @@ test('Frontend Coming Soon tab replaces Website Live, filters Coming Soon cards,
     'Release: Dec 20, 2026'
   );
 
-  // Trigger Check Now with a Coming Soon update -> local Coming Soon Updated notification fires
+  // Trigger Check Now when Jana Nayagan starts running -> moves out of Coming Soon into Movies & New Updates and fires tickets-open notification
   ids.get('check-now-btn').click();
   await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(ids.get('count-all').textContent, '2');
+  assert.equal(ids.get('count-new').textContent, '1');
+  assert.equal(ids.get('count-soon').textContent, '0');
   assert.equal(shownNotifications.length, 1);
-  assert.match(shownNotifications[0].title, /Coming Soon Updated: Jana Nayagan/);
-  assert.match(shownNotifications[0].options.body, /Updated release date/);
+  assert.match(shownNotifications[0].title, /New Tickets Open: Jana Nayagan/);
+  assert.match(shownNotifications[0].options.body, /Thinnappa/);
 });
 
 test('Streamlined dashboard highlights rate and theater names, omits clutter controls, and auto-removes detected time after 24h', async () => {
@@ -3138,4 +3161,763 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
   assert.equal(findChip(session2.ids, 'Kavithalaya').dataset.pinned, 'false');
   assert.match(session2.ids.get('toast-bar').textContent, /Unpinned Kavithalaya/);
   assert.deepEqual(JSON.parse(sharedStorage.get('kc_pinned_theaters_v1')), ['Ellora']);
+});
+
+test('Scanner verifies rates against seat_layout & open bookable shows and tracks accurate per-theater rates', async () => {
+  const NUXT_HTML = `<!DOCTYPE html><html><head><script>window.__NUXT__={config:{public:{apiBase:"https://api.karur.test/api/v1",imageBase:"https://img.karur.test"}}}</script></head><body><div id="__nuxt"></div></body></html>`;
+
+  const mockFetch = async (url) => {
+    if (url === WEBSITE_URL) return { ok: true, status: 200, text: async () => NUXT_HTML };
+    if (url === 'https://api.karur.test/api/v1/movies') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          now_showing: [
+            {
+              id: 1,
+              title: 'Train',
+              slug: 'train',
+              poster_url: '/storage/posters/train.webp',
+              status: 'now_showing',
+              is_active: true,
+              online_enabled: true,
+              show_on_website: true,
+            },
+          ],
+          upcoming: [],
+        }),
+      };
+    }
+    if (url === 'https://api.karur.test/api/v1/movies/train/showtimes') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            id: 10,
+            start_time: '2026-12-09T11:00:00+05:30',
+            screen_name: 'Ponamutha Dolby Atmos',
+            pricing: { Box: 250, 'First Class': 140, 'Second Class': 90 },
+            online_status: 'open',
+            is_active: true,
+            is_past: false,
+            online_closed: true, // Closed evening/morning show price must NOT pollute open shows
+          },
+          {
+            id: 11,
+            start_time: '2026-12-09T22:00:00+05:30',
+            screen_name: 'Ponamutha Dolby Atmos',
+            pricing: { Box: 250, 'First Class': 160, 'Second Class': 90 },
+            online_status: 'open',
+            is_active: true,
+            is_past: false,
+            online_closed: false,
+          },
+          {
+            id: 12,
+            start_time: '2026-12-09T22:00:00+05:30',
+            screen_name: 'Amutha 4K Dolby Atmos',
+            pricing: { Box: 260, 'First Class': 190, 'Second Class': 100 },
+            online_status: 'open',
+            is_active: true,
+            is_past: false,
+            online_closed: false,
+          },
+        ],
+      };
+    }
+    if (url === 'https://api.karur.test/api/v1/showtimes/11/seats') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          seat_layout: { classes: [{ name: 'First Class' }] },
+          seats: [{ id: 1, category: 'First Class', price: 160, status: 'available' }],
+          class_online_status: null,
+        }),
+      };
+    }
+    if (url === 'https://api.karur.test/api/v1/showtimes/12/seats') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          seat_layout: { classes: [{ name: 'First Class' }] },
+          seats: [{ id: 2, category: 'First Class', price: 190, status: 'available' }],
+          class_online_status: null,
+        }),
+      };
+    }
+    return { ok: false, status: 404 };
+  };
+
+  const result = await scanWebsite({ fetchImpl: mockFetch });
+  assert.equal(result.ok, true);
+  assert.equal(result.movies.length, 1);
+  const train = result.movies[0];
+  assert.deepEqual(train.priceRange, { min: 160, max: 190 });
+  assert.deepEqual(train.theaterPrices, {
+    PonAmutha: { min: 160, max: 160 },
+    Amutha: { min: 190, max: 190 },
+  });
+});
+
+test('Frontend shows per-theater rate on theater filter, per-screen rates on multi-price cards, and release date on advance-bookable Coming Soon cards', async () => {
+  const publicDir = path.join(__dirname, '..', 'public');
+  const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
+
+  function createClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) =>
+        force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : force ? set.add(c) : set.delete(c),
+      contains: (c) => set.has(c),
+    };
+  }
+
+  function createElement(tagName) {
+    return {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      className: '',
+      textContent: '',
+      _innerHTML: '',
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(val) {
+        this._innerHTML = String(val || '');
+        if (!this._innerHTML) this.children = [];
+      },
+      dataset: {},
+      attributes: {},
+      children: [],
+      parentNode: null,
+      listeners: {},
+      classList: createClassList(),
+      setAttribute(name, val) {
+        this.attributes[name] = String(val);
+        if (name === 'class') this.className = String(val);
+      },
+      appendChild(child) {
+        if (!child) return child;
+        if (child.isFragment) {
+          for (const item of child.children) {
+            item.parentNode = this;
+            this.children.push(item);
+          }
+          child.children = [];
+          return child;
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      click() {
+        for (const fn of this.listeners.click || []) {
+          fn({ type: 'click', target: this, preventDefault() {} });
+        }
+      },
+      closest() {
+        return null;
+      },
+      querySelectorAllByClass(cls) {
+        const matches = [];
+        const walk = (node) => {
+          for (const child of node.children || []) {
+            if (String(child.className || '').split(/\s+/).includes(cls)) {
+              matches.push(child);
+            }
+            walk(child);
+          }
+        };
+        walk(this);
+        return matches;
+      },
+    };
+  }
+
+  const ids = new Map();
+  for (const id of [
+    'doomsday-banner',
+    'meta-theme-color',
+    'last-checked-text',
+    'live-stream-pill',
+    'live-stream-label',
+    'cards-grid',
+    'empty-state',
+    'count-all',
+    'count-new',
+    'count-soon',
+    'theater-filter-bar',
+    'check-now-btn',
+    'enable-notifications-btn',
+    'toast-bar',
+  ]) {
+    ids.set(id, createElement('div'));
+  }
+
+  const tabButtons = ['all', 'new', 'soon'].map((tab) => {
+    const btn = createElement('button');
+    btn.dataset.tab = tab;
+    if (tab === 'all') btn.classList.add('active');
+    return btn;
+  });
+
+  const storage = new Map();
+  const sandbox = {
+    window: { location: { search: '', origin: 'http://localhost:3000' }, open: () => {}, atob: () => '' },
+    document: {
+      documentElement: createElement('html'),
+      getElementById: (id) => ids.get(id) || null,
+      querySelectorAll: (sel) => (sel === '.tab-btn' ? tabButtons : []),
+      createElement,
+      createDocumentFragment: () => ({
+        isFragment: true,
+        children: [],
+        appendChild(c) {
+          this.children.push(c);
+          return c;
+        },
+      }),
+    },
+    URL,
+    URLSearchParams,
+    AbortController,
+    Date,
+    Set,
+    Map,
+    Array,
+    Number,
+    String,
+    Boolean,
+    JSON,
+    Math,
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    navigator: {},
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        lastChecked: new Date().toISOString(),
+        openings: [
+          {
+            id: 'train',
+            title: 'Train',
+            theaters: ['PonAmutha', 'Amutha'],
+            screens: ['Ponamutha Dolby Atmos', 'Amutha 4K Dolby Atmos'],
+            bookingUrl: 'https://karurcinemas.com/movies/train',
+            priceRange: { min: 160, max: 190 },
+            theaterPrices: {
+              PonAmutha: { min: 160, max: 160 },
+              Amutha: { min: 190, max: 190 },
+            },
+            isLive: true,
+            isNew: false,
+            isComingSoon: false,
+          },
+          {
+            id: 'america-aavi',
+            title: 'America Aavi',
+            theaters: ['PonAmutha'],
+            screens: ['Ponamutha Dolby Atmos'],
+            bookingUrl: 'https://karurcinemas.com/movies/america-aavi',
+            priceRange: { min: 160, max: 160 },
+            theaterPrices: { PonAmutha: { min: 160, max: 160 } },
+            releaseDate: '2026-12-11',
+            genre: 'Horror, Comedy',
+            certificate: 'UA',
+            isLive: true,
+            isNew: false,
+            isComingSoon: true,
+            hasOpenTickets: true,
+          },
+        ],
+      }),
+    }),
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+
+  vm.runInNewContext(appCode, sandbox);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  // Movies tab shows only Train (1 card), with range ₹160–₹190 and per-screen rates ₹160 / ₹190
+  const cards = ids.get('cards-grid').querySelectorAllByClass('movie-card');
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].querySelectorAllByClass('rate-highlight')[0].textContent, 'Rate: ₹160–₹190');
+  assert.deepEqual(
+    cards[0].querySelectorAllByClass('screen-btn-rate').map((el) => el.textContent),
+    ['₹160', '₹190']
+  );
+
+  // Theater chip count on Movies tab reflects only running movies (PonAmutha = 1, not 2!)
+  const ponChip = ids
+    .get('theater-filter-bar')
+    .querySelectorAllByClass('theater-filter-btn')
+    .find((b) => b.dataset.theater === 'PonAmutha');
+  assert.equal(ponChip.querySelectorAllByClass('tf-count')[0].textContent, '1');
+
+  // Clicking PonAmutha narrows card rate badge to PonAmutha's exact rate ₹160
+  ponChip.click();
+  assert.equal(
+    ids.get('cards-grid').querySelectorAllByClass('rate-highlight')[0].textContent,
+    'Rate: ₹160'
+  );
+  // Clear filter
+  ids
+    .get('theater-filter-bar')
+    .querySelectorAllByClass('theater-filter-btn')
+    .find((b) => b.dataset.theater === 'PonAmutha')
+    .click();
+
+  // Coming Soon tab shows America Aavi with Release: Dec 11, 2026 even though advance theater booking is present
+  tabButtons[2].click();
+  const soonCards = ids.get('cards-grid').querySelectorAllByClass('movie-card');
+  assert.equal(soonCards.length, 1);
+  assert.match(
+    soonCards[0].querySelectorAllByClass('screen-detail')[0].textContent,
+    /Release: Dec 11, 2026/
+  );
+});
+
+test('Notification clicks (Service Worker & local) open our website on the matching tab and never open karurcinemas.com directly', async () => {
+  const publicDir = path.join(__dirname, '..', 'public');
+  const swCode = fs.readFileSync(path.join(publicDir, 'sw.js'), 'utf8');
+  const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
+
+  // 1. Test Service Worker push + notificationclick behavior
+  const swListeners = {};
+  const shownSwNotifs = [];
+  const openedSwUrls = [];
+  let clientList = [];
+
+  const swSandbox = {
+    URL,
+    Date,
+    Promise,
+    self: {
+      location: { origin: 'http://localhost:3000' },
+      addEventListener(type, fn) {
+        swListeners[type] = fn;
+      },
+      skipWaiting() {},
+      clients: {
+        claim: async () => {},
+        matchAll: async () => clientList,
+        openWindow: async (url) => {
+          openedSwUrls.push(url);
+          return null;
+        },
+      },
+      registration: {
+        showNotification: async (title, opts) => {
+          shownSwNotifs.push({ title, opts });
+        },
+      },
+    },
+    caches: { open: async () => ({ addAll: async () => {}, put: async () => {} }), keys: async () => [], delete: async () => {}, match: async () => null },
+  };
+
+  vm.runInNewContext(swCode, swSandbox);
+  assert.equal(typeof swListeners.push, 'function');
+  assert.equal(typeof swListeners.notificationclick, 'function');
+
+  // Push payload pointing to /?tab=new stores safe origin URL & tab
+  let pushWait = null;
+  swListeners.push({
+    data: {
+      json: () => ({
+        title: 'New Tickets Open: Arivu',
+        body: 'Now booking at Ajantha',
+        tab: 'new',
+        url: '/?tab=new',
+        movieId: 'arivu',
+      }),
+    },
+    waitUntil(p) {
+      pushWait = p;
+    },
+  });
+  await pushWait;
+  assert.equal(shownSwNotifs.length, 1);
+  assert.equal(shownSwNotifs[0].opts.data.url, 'http://localhost:3000/?tab=new');
+  assert.equal(shownSwNotifs[0].opts.data.tab, 'new');
+
+  // Even if a notification carried an external karurcinemas.com URL, sw.js sanitizes it to our website origin
+  let pushWaitLegacy = null;
+  swListeners.push({
+    data: {
+      json: () => ({
+        title: 'Legacy Alert',
+        body: 'Test',
+        url: 'https://karurcinemas.com/movies/arivu',
+      }),
+    },
+    waitUntil(p) {
+      pushWaitLegacy = p;
+    },
+  });
+  await pushWaitLegacy;
+  assert.equal(shownSwNotifs[1].opts.data.url, 'http://localhost:3000/?tab=new');
+
+  // When NO website window is open, tapping notification calls openWindow on our website's /?tab=new
+  clientList = [];
+  let clickWait1 = null;
+  let closedNotif1 = false;
+  swListeners.notificationclick({
+    notification: {
+      data: shownSwNotifs[0].opts.data,
+      close() {
+        closedNotif1 = true;
+      },
+    },
+    waitUntil(p) {
+      clickWait1 = p;
+    },
+  });
+  await clickWait1;
+  assert.equal(closedNotif1, true);
+  assert.deepEqual(openedSwUrls, ['http://localhost:3000/?tab=new']);
+
+  // When our website IS open, tapping notification focuses it and posts OPEN_NOTIFICATION_TAB instead of opening external site
+  const postedMsgs = [];
+  let focused = false;
+  clientList = [
+    {
+      url: 'http://localhost:3000/',
+      focused: false,
+      visibilityState: 'hidden',
+      postMessage: (m) => postedMsgs.push(m),
+      focus: async () => {
+        focused = true;
+      },
+    },
+  ];
+  let clickWait2 = null;
+  swListeners.notificationclick({
+    notification: {
+      data: { url: 'http://localhost:3000/?tab=soon', tab: 'soon', movieId: 'nova' },
+      close() {},
+    },
+    waitUntil(p) {
+      clickWait2 = p;
+    },
+  });
+  await clickWait2;
+  assert.equal(focused, true);
+  assert.equal(openedSwUrls.length, 1); // Did NOT open a second window or external URL
+  assert.deepEqual(JSON.parse(JSON.stringify(postedMsgs)), [
+    { type: 'OPEN_NOTIFICATION_TAB', tab: 'soon', movieId: 'nova' },
+  ]);
+
+  // 2. Test Frontend ?tab=new startup routing, SW message switching, and local Notification.onclick
+  function createClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) =>
+        force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : force ? set.add(c) : set.delete(c),
+      contains: (c) => set.has(c),
+    };
+  }
+
+  function createElement(tagName) {
+    return {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      className: '',
+      textContent: '',
+      _innerHTML: '',
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(val) {
+        this._innerHTML = String(val || '');
+        if (!this._innerHTML) this.children = [];
+      },
+      dataset: {},
+      attributes: {},
+      children: [],
+      parentNode: null,
+      listeners: {},
+      classList: createClassList(),
+      setAttribute(name, val) {
+        this.attributes[name] = String(val);
+        if (name === 'class') this.className = String(val);
+      },
+      appendChild(child) {
+        if (!child) return child;
+        if (child.isFragment) {
+          for (const item of child.children) {
+            item.parentNode = this;
+            this.children.push(item);
+          }
+          child.children = [];
+          return child;
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      click() {
+        for (const fn of this.listeners.click || []) {
+          fn({ type: 'click', target: this, preventDefault() {} });
+        }
+      },
+      closest() {
+        return null;
+      },
+      querySelectorAllByClass(cls) {
+        const matches = [];
+        const walk = (node) => {
+          for (const child of node.children || []) {
+            if (String(child.className || '').split(/\s+/).includes(cls)) {
+              matches.push(child);
+            }
+            walk(child);
+          }
+        };
+        walk(this);
+        return matches;
+      },
+    };
+  }
+
+  const ids = new Map();
+  for (const id of [
+    'doomsday-banner',
+    'meta-theme-color',
+    'last-checked-text',
+    'live-stream-pill',
+    'live-stream-label',
+    'cards-grid',
+    'empty-state',
+    'count-all',
+    'count-new',
+    'count-soon',
+    'theater-filter-bar',
+    'check-now-btn',
+    'enable-notifications-btn',
+    'toast-bar',
+  ]) {
+    ids.set(id, createElement('div'));
+  }
+
+  const tabButtons = ['all', 'new', 'soon'].map((tab) => {
+    const btn = createElement('button');
+    btn.dataset.tab = tab;
+    if (tab === 'all') btn.classList.add('active');
+    return btn;
+  });
+
+  const swMsgListeners = [];
+  const shownLocalNotifs = [];
+  const externalWindowsOpened = [];
+  let appFocused = false;
+  function FakeNotification(title, options) {
+    const instance = { title, options, closed: false, close() { this.closed = true; }, onclick: null };
+    shownLocalNotifs.push(instance);
+    return instance;
+  }
+  FakeNotification.permission = 'granted';
+
+  const storage = new Map();
+  const sandbox = {
+    window: {
+      location: { search: '?tab=new', origin: 'http://localhost:3000' },
+      open: (u) => externalWindowsOpened.push(u),
+      focus: () => { appFocused = true; },
+      atob: () => '',
+      Notification: FakeNotification,
+    },
+    Notification: FakeNotification,
+    document: {
+      documentElement: createElement('html'),
+      getElementById: (id) => ids.get(id) || null,
+      querySelectorAll: (sel) => (sel === '.tab-btn' ? tabButtons : []),
+      createElement,
+      createDocumentFragment: () => ({
+        isFragment: true,
+        children: [],
+        appendChild(c) {
+          this.children.push(c);
+          return c;
+        },
+      }),
+    },
+    URL,
+    URLSearchParams,
+    AbortController,
+    Date,
+    Set,
+    Map,
+    Array,
+    Number,
+    String,
+    Boolean,
+    JSON,
+    Math,
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    navigator: {
+      serviceWorker: {
+        register: async () => ({}),
+        addEventListener: (type, fn) => {
+          if (type === 'message') swMsgListeners.push(fn);
+        },
+      },
+    },
+    fetch: async (url) => {
+      if (String(url).includes('/api/check-now')) {
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            lastChecked: new Date().toISOString(),
+            newAdded: 1,
+            subscribedCount: 0,
+            newReleases: [
+              {
+                id: 'arivu',
+                title: 'Arivu',
+                addedTheaters: ['Ajantha'],
+                isComingSoon: false,
+                eventType: 'tickets-open',
+                bookingUrl: 'https://karurcinemas.com/movies/arivu',
+                detectedAt: new Date().toISOString(),
+              },
+            ],
+            openings: [
+              {
+                id: 'makkal-kavalan',
+                title: 'Makkal Kavalan',
+                theaters: ['Thinnappa'],
+                screens: ['Thinnappa Screen-1'],
+                bookingUrl: 'https://karurcinemas.com/movies/makkal-kavalan',
+                isLive: true,
+                isNew: false,
+                isComingSoon: false,
+              },
+              {
+                id: 'arivu',
+                title: 'Arivu',
+                theaters: ['Ajantha'],
+                screens: ['Ajantha 4K'],
+                bookingUrl: 'https://karurcinemas.com/movies/arivu',
+                isLive: true,
+                isNew: true,
+                isComingSoon: false,
+                newUntil: new Date(Date.now() + 3600000).toISOString(),
+              },
+              {
+                id: 'nova',
+                title: 'Nova',
+                theaters: ['Amutha'],
+                screens: ['Amutha 4K'],
+                bookingUrl: 'https://karurcinemas.com/movies/nova',
+                releaseDate: '2026-12-20',
+                isLive: true,
+                isNew: false,
+                isComingSoon: true,
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          lastChecked: new Date().toISOString(),
+          openings: [
+            {
+              id: 'makkal-kavalan',
+              title: 'Makkal Kavalan',
+              theaters: ['Thinnappa'],
+              screens: ['Thinnappa Screen-1'],
+              bookingUrl: 'https://karurcinemas.com/movies/makkal-kavalan',
+              isLive: true,
+              isNew: false,
+              isComingSoon: false,
+            },
+            {
+              id: 'arivu',
+              title: 'Arivu',
+              theaters: ['Ajantha'],
+              screens: ['Ajantha 4K'],
+              bookingUrl: 'https://karurcinemas.com/movies/arivu',
+              isLive: true,
+              isNew: true,
+              isComingSoon: false,
+              newUntil: new Date(Date.now() + 3600000).toISOString(),
+            },
+            {
+              id: 'nova',
+              title: 'Nova',
+              theaters: ['Amutha'],
+              screens: ['Amutha 4K'],
+              bookingUrl: 'https://karurcinemas.com/movies/nova',
+              releaseDate: '2026-12-20',
+              isLive: true,
+              isNew: false,
+              isComingSoon: true,
+            },
+          ],
+        }),
+      };
+    },
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+
+  vm.runInNewContext(appCode, sandbox);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  // Opened with ?tab=new -> immediately selects New Updates tab and renders Arivu
+  assert.equal(tabButtons[1].classList.contains('active'), true);
+  assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-card').length, 1);
+  assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-title')[0].textContent, 'Arivu');
+
+  // Switch back to Movies tab, then simulate SW OPEN_NOTIFICATION_TAB message for 'soon' -> switches to Coming Soon tab
+  tabButtons[0].click();
+  assert.equal(tabButtons[0].classList.contains('active'), true);
+  swMsgListeners[0]({ data: { type: 'OPEN_NOTIFICATION_TAB', tab: 'soon', movieId: 'nova' } });
+  assert.equal(tabButtons[2].classList.contains('active'), true);
+  assert.equal(ids.get('cards-grid').querySelectorAllByClass('movie-title')[0].textContent, 'Nova');
+
+  // Trigger Check Now to fire local fallback notification -> clicking it switches to New Updates tab in-app & NEVER opens karurcinemas.com
+  ids.get('check-now-btn').click();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(shownLocalNotifs.length, 1);
+  assert.equal(shownLocalNotifs[0].options.data.url, '/?tab=new');
+  assert.equal(shownLocalNotifs[0].options.data.tab, 'new');
+
+  tabButtons[0].click();
+  shownLocalNotifs[0].onclick();
+  assert.equal(appFocused, true);
+  assert.equal(externalWindowsOpened.length, 0);
+  assert.equal(tabButtons[1].classList.contains('active'), true);
+  assert.equal(shownLocalNotifs[0].closed, true);
 });

@@ -1,6 +1,6 @@
 (() => {
   const WEBSITE_URL = 'https://karurcinemas.com';
-  const CACHE_KEY = 'kc_tracker_state_v4';
+  const CACHE_KEY = 'kc_tracker_state_v5';
   const DOOMSDAY_THEME_KEY = 'kc_doomsday_theme_until_v1';
   const PINNED_THEATERS_KEY = 'kc_pinned_theaters_v1';
   const DAY_MS = 24 * 60 * 60 * 1000;
@@ -76,6 +76,7 @@
 
   function isItemNewActive(item) {
     if (!isItemActive(item)) return false;
+    if (item.isComingSoon) return false;
     if (item.newUntil) {
       const untilMs = Date.parse(item.newUntil);
       if (Number.isFinite(untilMs)) return untilMs > Date.now();
@@ -214,13 +215,42 @@
     }
   }
 
+  function formatPriceValue(val) {
+    const num = Number(val);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return Math.round(num * 100) / 100;
+  }
+
   function formatPriceRange(priceRange) {
     if (!priceRange || typeof priceRange !== 'object') return '';
-    const min = Number(priceRange.min);
-    const max = Number(priceRange.max);
-    if (!Number.isFinite(min) || min <= 0) return '';
-    if (!Number.isFinite(max) || max === min) return `₹${min}`;
-    return `₹${min}–₹${max}`;
+    const min = formatPriceValue(priceRange.min);
+    const maxRaw = formatPriceValue(priceRange.max);
+    if (min === null) return '';
+    if (maxRaw === null || maxRaw === min) return `₹${min}`;
+    const low = Math.min(min, maxRaw);
+    const high = Math.max(min, maxRaw);
+    return low === high ? `₹${low}` : `₹${low}–₹${high}`;
+  }
+
+  function getTheaterPriceRange(item, theater) {
+    if (!item || !theater || !item.theaterPrices || typeof item.theaterPrices !== 'object') {
+      return null;
+    }
+    const target = String(theater).trim().toLowerCase();
+    for (const [key, range] of Object.entries(item.theaterPrices)) {
+      if (String(key).trim().toLowerCase() === target && range) {
+        return range;
+      }
+    }
+    return null;
+  }
+
+  function getCardPriceRange(item) {
+    if (selectedTheater && selectedTheater !== 'all') {
+      const theaterRange = getTheaterPriceRange(item, selectedTheater);
+      if (theaterRange) return theaterRange;
+    }
+    return item?.priceRange || null;
   }
 
   function updateSseStatus(connected) {
@@ -233,10 +263,14 @@
     }
   }
 
+  function getTabOpenings(openings, tab) {
+    if (tab === 'new') return openings.filter((item) => isItemNewActive(item));
+    if (tab === 'soon') return openings.filter((item) => Boolean(item.isComingSoon));
+    return openings.filter((item) => !item.isComingSoon);
+  }
+
   function filterOpenings(openings, tab) {
-    let list = openings;
-    if (tab === 'new') list = list.filter((item) => isItemNewActive(item));
-    else if (tab === 'soon') list = list.filter((item) => Boolean(item.isComingSoon));
+    let list = getTabOpenings(openings, tab);
 
     if (selectedTheater && selectedTheater !== 'all') {
       const target = selectedTheater.toLowerCase();
@@ -435,7 +469,8 @@
       badges.appendChild(soonBadge);
     }
 
-    const priceText = formatPriceRange(item.priceRange);
+    const cardPriceRange = getCardPriceRange(item);
+    const priceText = formatPriceRange(cardPriceRange);
     if (priceText) {
       const rateBadge = document.createElement('span');
       rateBadge.className = 'badge rate-highlight';
@@ -445,8 +480,7 @@
 
     body.appendChild(badges);
 
-    const hasTheaters = Array.isArray(item.theaters) && item.theaters.length > 0;
-    if (isComingSoon && !hasTheaters) {
+    if (isComingSoon) {
       const metaParts = [
         releaseLabel ? `Release: ${releaseLabel}` : '',
         item.genre || '',
@@ -531,6 +565,19 @@
       screenBtn.appendChild(infoWrap);
 
       if (isLive) {
+        if (!isUnscheduledSoon && screenEntries.length > 1) {
+          const baseMin = formatPriceValue(item.priceRange?.min);
+          const baseMax = formatPriceValue(item.priceRange?.max);
+          if (baseMin !== null && baseMax !== null && baseMin !== baseMax) {
+            const entryPriceText = formatPriceRange(getTheaterPriceRange(item, entry.theater));
+            if (entryPriceText) {
+              const rateSpan = document.createElement('span');
+              rateSpan.className = 'screen-btn-rate';
+              rateSpan.textContent = entryPriceText;
+              screenBtn.appendChild(rateSpan);
+            }
+          }
+        }
         const arrow = document.createElement('span');
         arrow.className = 'screen-btn-arrow';
         arrow.setAttribute('aria-hidden', 'true');
@@ -873,10 +920,11 @@
       openings,
     };
 
+    const runningCount = openings.filter((o) => !o.isComingSoon).length;
     const newCount = openings.filter((o) => isItemNewActive(o)).length;
     const soonCount = openings.filter((o) => Boolean(o.isComingSoon)).length;
 
-    if (dom.countAll) dom.countAll.textContent = String(openings.length);
+    if (dom.countAll) dom.countAll.textContent = String(runningCount);
     if (dom.countNew) dom.countNew.textContent = String(newCount);
     if (dom.countSoon) dom.countSoon.textContent = String(soonCount);
 
@@ -895,7 +943,7 @@
         : 'Last Checked: Syncing baseline';
     }
 
-    renderTheaterFilterBar(openings);
+    renderTheaterFilterBar(getTabOpenings(openings, activeTab));
     updateDoomsdayTheme(openings, data?.doomsdayThemeUntil);
 
     const visible = filterOpenings(openings, activeTab);
@@ -914,7 +962,7 @@
           'No coming soon movies listed yet on https://karurcinemas.com.';
       } else {
         dom.emptyState.textContent =
-          'Baseline scan initialized. Movie openings from https://karurcinemas.com appear here automatically.';
+          'No movies are currently running on https://karurcinemas.com.';
       }
       return;
     }
@@ -965,15 +1013,59 @@
     return null;
   }
 
-  function setActiveTab(tab) {
-    const targetTab = tab || 'all';
-    activeTab = targetTab;
+  function getInitialTabFromUrl() {
+    try {
+      const params = new URLSearchParams(window.location?.search || '');
+      const tab = String(params.get('tab') || '').trim().toLowerCase();
+      if (tab === 'new' || tab === 'soon' || tab === 'all') {
+        return tab;
+      }
+    } catch {
+      // ignore invalid URL search params
+    }
+    return 'all';
+  }
+
+  function syncTabButtonsDom(targetTab) {
     for (const btn of dom.tabButtons) {
       const isSelected = (btn.dataset.tab || 'all') === targetTab;
       btn.classList.toggle('active', isSelected);
       btn.setAttribute('aria-selected', String(isSelected));
     }
+  }
+
+  function setActiveTab(tab, options = {}) {
+    const targetTab = tab === 'new' || tab === 'soon' || tab === 'all' ? tab : 'all';
+    activeTab = targetTab;
+    syncTabButtonsDom(targetTab);
+    if (options.syncUrl !== false && typeof window.history?.replaceState === 'function') {
+      try {
+        const nextUrl = targetTab === 'all' ? '/' : `/?tab=${encodeURIComponent(targetTab)}`;
+        window.history.replaceState(null, '', nextUrl);
+      } catch {
+        // ignore history API errors
+      }
+    }
     render(currentData, { fromNetwork: false });
+  }
+
+  function resolveTabFromNotificationData(data) {
+    const explicitTab = String(data?.tab || '').trim().toLowerCase();
+    if (explicitTab === 'new' || explicitTab === 'soon' || explicitTab === 'all') {
+      return explicitTab;
+    }
+    if (data?.url) {
+      try {
+        const parsed = new URL(data.url, window.location?.origin || 'http://localhost');
+        const paramTab = String(parsed.searchParams.get('tab') || '').trim().toLowerCase();
+        if (paramTab === 'new' || paramTab === 'soon' || paramTab === 'all') {
+          return paramTab;
+        }
+      } catch {
+        // ignore invalid URL
+      }
+    }
+    return 'new';
   }
 
   async function showBrowserNotification(title, options) {
@@ -998,8 +1090,9 @@
       notif.onclick = () => {
         try {
           window.focus?.();
-          const url = options?.data?.url;
-          if (url) window.open(url, '_blank', 'noopener,noreferrer');
+          const targetTab = resolveTabFromNotificationData(options?.data);
+          selectedTheater = 'all';
+          setActiveTab(targetTab);
           notif.close?.();
         } catch {
           // ignore click errors
@@ -1022,31 +1115,32 @@
 
     const title = release.title || 'Karur Cinemas Release';
     const theaterText = theatersList.length > 0 ? theatersList.join(', ') : 'Karur Cinemas';
-    const targetUrl = getBookingUrl(release);
+    const soonMode =
+      eventType === 'coming-soon-added' ||
+      eventType === 'coming-soon-updated' ||
+      (Boolean(release.isComingSoon) && theatersList.length === 0);
+    const targetTab = soonMode ? 'soon' : 'new';
+    const targetUrl = `/?tab=${targetTab}`;
+    const notifData = { url: targetUrl, tab: targetTab, movieId: release.id || '' };
     const batchId = Date.now();
 
     if (release.isDoomsday) {
       for (let i = 1; i <= 5; i += 1) {
         const timerId = setTimeout(() => {
           showBrowserNotification(`🚨 URGENT (${i}/5): ${title} — Bookings LIVE!`, {
-            body: `${title} open at ${theaterText} in Karur! Book now at karurcinemas.com`,
+            body: `${title} open at ${theaterText} in Karur! Tap to view in New Updates.`,
             icon: '/icons/icon-192.png',
             badge: '/icons/icon-192.png',
             tag: `doomsday-release-${batchId}-${i}`,
             renotify: true,
             requireInteraction: true,
-            data: { url: targetUrl },
+            data: notifData,
           });
         }, (i - 1) * 2000);
         localReleasePushTimers.push(timerId);
       }
       return;
     }
-
-    const soonMode =
-      eventType === 'coming-soon-added' ||
-      eventType === 'coming-soon-updated' ||
-      (Boolean(release.isComingSoon) && theatersList.length === 0);
 
     if (soonMode) {
       const isUpdate = eventType === 'coming-soon-updated';
@@ -1075,7 +1169,7 @@
           tag: `${isUpdate ? 'coming-soon-update' : 'coming-soon'}-${release.id || batchId}-${batchId}`,
           renotify: true,
           requireInteraction: false,
-          data: { url: targetUrl },
+          data: notifData,
         }
       );
       return;
@@ -1088,7 +1182,7 @@
       tag: `opening-release-${release.id || batchId}-${batchId}`,
       renotify: true,
       requireInteraction: false,
-      data: { url: targetUrl },
+      data: notifData,
     });
   }
 
@@ -1338,9 +1432,28 @@
 
     dom.checkNowBtn?.addEventListener('click', runManualCheck);
     dom.enableNotificationsBtn?.addEventListener('click', handleEnableNotifications);
+
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.serviceWorker &&
+      typeof navigator.serviceWorker.addEventListener === 'function'
+    ) {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        const msg = event?.data;
+        if (msg && msg.type === 'OPEN_NOTIFICATION_TAB') {
+          const targetTab =
+            msg.tab === 'new' || msg.tab === 'soon' || msg.tab === 'all' ? msg.tab : 'new';
+          selectedTheater = 'all';
+          setActiveTab(targetTab);
+          window.focus?.();
+        }
+      });
+    }
   }
 
   async function init() {
+    activeTab = getInitialTabFromUrl();
+    syncTabButtonsDom(activeTab);
     bindEvents();
     updateNotificationButtonState();
 

@@ -45,52 +45,98 @@ function pruneExpiredOpenings(openings, nowMs = Date.now()) {
   );
 }
 
-function buildComingSoonSignature(movie) {
-  if (!movie) return '';
-  return JSON.stringify({
-    title: String(movie.title || '').trim(),
-    releaseDate: movie.releaseDate || null,
-    poster: String(movie.poster || '').trim(),
-    language: String(movie.language || '').trim(),
-    genre: String(movie.genre || '').trim(),
-    certificate: String(movie.certificate || '').trim(),
-  });
+function formatIstDate(ms) {
+  if (!Number.isFinite(ms)) return '';
+  const ist = new Date(ms + 5.5 * 60 * 60 * 1000);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(ist.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
-function diffComingSoonFields(prevItem, nextItem) {
-  const changes = [];
-  if ((prevItem?.releaseDate || null) !== (nextItem?.releaseDate || null)) {
-    changes.push('release date');
+function toIstDateStr(rawDateOrIso) {
+  const str = String(rawDateOrIso || '').trim();
+  if (!str) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return str;
   }
-  if (String(prevItem?.poster || '').trim() !== String(nextItem?.poster || '').trim()) {
-    changes.push('poster');
+  const parsed = Date.parse(str);
+  if (Number.isFinite(parsed)) {
+    return formatIstDate(parsed);
   }
-  if (String(prevItem?.title || '').trim() !== String(nextItem?.title || '').trim()) {
-    changes.push('title');
+  const prefixMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  return prefixMatch ? prefixMatch[1] : '';
+}
+
+function getEarliestShowDateIst(movie) {
+  const dates = [];
+  for (const show of movie?.upcomingShowtimes || []) {
+    if (!show) continue;
+    const d = toIstDateStr(show.startTime);
+    if (d) dates.push(d);
   }
+  if (dates.length === 0 && movie?.nextShowAt) {
+    const d = toIstDateStr(movie.nextShowAt);
+    if (d) dates.push(d);
+  }
+  dates.sort();
+  return dates[0] || '';
+}
+
+function resolveEffectiveComingSoon(movie, nowMs = Date.now(), prevComingSoon = undefined) {
+  const rawComingSoon = Boolean(movie?.isComingSoon);
+  const currentTheaters = Array.isArray(movie?.theaters) ? movie.theaters : [];
+  const hasOpenTickets =
+    movie?.hasOpenTickets !== undefined
+      ? Boolean(movie.hasOpenTickets)
+      : !rawComingSoon || currentTheaters.length > 0;
+  const todayIst = formatIstDate(nowMs);
+  const earliestShowDateIst = getEarliestShowDateIst(movie);
+  const releaseDateStr = toIstDateStr(movie?.releaseDate);
+
+  if (rawComingSoon) {
+    if (hasOpenTickets && currentTheaters.length > 0) {
+      if (earliestShowDateIst && earliestShowDateIst <= todayIst) {
+        return false;
+      }
+      if (prevComingSoon === false && releaseDateStr && releaseDateStr <= todayIst) {
+        return false;
+      }
+      if (!earliestShowDateIst && releaseDateStr && releaseDateStr <= todayIst) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   if (
-    String(prevItem?.language || '').trim() !== String(nextItem?.language || '').trim() ||
-    String(prevItem?.genre || '').trim() !== String(nextItem?.genre || '').trim() ||
-    String(prevItem?.certificate || '').trim() !== String(nextItem?.certificate || '').trim()
+    releaseDateStr &&
+    releaseDateStr > todayIst &&
+    earliestShowDateIst &&
+    earliestShowDateIst > todayIst
   ) {
-    changes.push('details');
+    return true;
   }
-  return changes;
+
+  return false;
 }
 
 /**
  * Computes live dynamic New Updates status on an opening entry against `nowMs`.
+ * Coming Soon movies never appear in New Updates until they actually run in theatres.
  * @param {object} opening
  * @param {number} [nowMs]
  */
 function refreshOpeningFlags(opening, nowMs = Date.now()) {
+  const isComingSoon = Boolean(opening.isComingSoon);
   const newUntilMs = opening.newUntil ? Date.parse(opening.newUntil) : NaN;
   const expiresAtMs =
     opening.expiresAt !== undefined && opening.expiresAt !== null ? Number(opening.expiresAt) : NaN;
   const activeNew =
-    opening.newUntil && Number.isFinite(newUntilMs)
+    !isComingSoon &&
+    (opening.newUntil && Number.isFinite(newUntilMs)
       ? newUntilMs > nowMs
-      : Boolean(opening.isTest && opening.isNew && Number.isFinite(expiresAtMs) && expiresAtMs > nowMs);
+      : Boolean(opening.isTest && opening.isNew && Number.isFinite(expiresAtMs) && expiresAtMs > nowMs));
   const bookingUrl = resolvePreferredBookingUrl(opening.bookingUrl, opening.link);
   const screenLinks = normalizeScreenLinks(
     opening.screenLinks,
@@ -98,7 +144,6 @@ function refreshOpeningFlags(opening, nowMs = Date.now()) {
     opening.screens,
     bookingUrl
   );
-  const isComingSoon = Boolean(opening.isComingSoon);
   const hasOpenTickets =
     opening.hasOpenTickets !== undefined
       ? Boolean(opening.hasOpenTickets)
@@ -106,6 +151,7 @@ function refreshOpeningFlags(opening, nowMs = Date.now()) {
   const doomsday = isAvengersDoomsday(opening.title);
   const themeUntilMs = opening.themeUntil ? Date.parse(opening.themeUntil) : NaN;
   const themeActive =
+    !isComingSoon &&
     doomsday &&
     (Number.isFinite(themeUntilMs) ? themeUntilMs > nowMs : activeNew && hasOpenTickets);
   return {
@@ -122,10 +168,11 @@ function refreshOpeningFlags(opening, nowMs = Date.now()) {
     nextShowAt: opening.nextShowAt || null,
     showCount: Number(opening.showCount || 0),
     priceRange: opening.priceRange || null,
+    theaterPrices: opening.theaterPrices || null,
     upcomingShowtimes: Array.isArray(opening.upcomingShowtimes) ? opening.upcomingShowtimes : [],
     isDoomsday: doomsday,
     isNew: activeNew,
-    themeUntil: doomsday ? opening.themeUntil || null : null,
+    themeUntil: doomsday && !isComingSoon ? opening.themeUntil || null : null,
     isDoomsdayThemeActive: themeActive,
     newTheaters: activeNew && Array.isArray(opening.newTheaters) ? opening.newTheaters : [],
   };
@@ -202,7 +249,7 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         movie.screens,
         bookingUrl
       );
-      const isComingSoon = Boolean(movie.isComingSoon);
+      const isComingSoon = resolveEffectiveComingSoon(movie, nowMs, undefined);
       const hasOpenTickets =
         movie.hasOpenTickets !== undefined
           ? Boolean(movie.hasOpenTickets)
@@ -232,10 +279,10 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         nextShowAt: movie.nextShowAt || null,
         showCount: Number(movie.showCount || 0),
         priceRange: movie.priceRange || null,
+        theaterPrices: movie.theaterPrices || null,
         upcomingShowtimes: Array.isArray(movie.upcomingShowtimes) ? movie.upcomingShowtimes : [],
-        comingSoonSignature: isComingSoon ? buildComingSoonSignature(movie) : '',
         isDoomsday: isAvengersDoomsday(movie.title),
-        notifiedTheaters: [...(movie.theaters || [])],
+        notifiedTheaters: isComingSoon ? [] : [...(movie.theaters || [])],
       };
     });
 
@@ -279,14 +326,13 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
     const durationMs = getNewDurationMs(movie.title);
     const currentTheaters = Array.isArray(movie.theaters) ? movie.theaters : [];
     const currentScreens = Array.isArray(movie.screens) ? movie.screens : [];
-    const isComingSoon = Boolean(movie.isComingSoon);
+    const existing = openingMap.get(key);
+    const prevComingSoon = existing ? Boolean(existing.isComingSoon) : undefined;
+    const isComingSoon = resolveEffectiveComingSoon(movie, nowMs, prevComingSoon);
     const hasOpenTickets =
       movie.hasOpenTickets !== undefined
         ? Boolean(movie.hasOpenTickets)
         : !isComingSoon || currentTheaters.length > 0;
-    const nextSignature = isComingSoon ? buildComingSoonSignature(movie) : '';
-
-    const existing = openingMap.get(key);
 
     if (!existing) {
       const bookingUrl = resolvePreferredBookingUrl(movie.bookingUrl, movie.link);
@@ -296,7 +342,7 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         currentScreens,
         bookingUrl
       );
-      const ticketsLiveForDoomsday = doomsday && hasOpenTickets;
+      const ticketsLiveForDoomsday = !isComingSoon && doomsday && hasOpenTickets;
       const entry = {
         id: key,
         title: movie.title,
@@ -309,10 +355,10 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         detectedAt: nowIso,
         lastSeenAt: nowIso,
         isLive: true,
-        isNew: true,
-        newUntil: new Date(nowMs + durationMs).toISOString(),
+        isNew: !isComingSoon,
+        newUntil: isComingSoon ? null : new Date(nowMs + durationMs).toISOString(),
         themeUntil: ticketsLiveForDoomsday ? new Date(nowMs + DOOMSDAY_THEME_DURATION_MS).toISOString() : null,
-        newTheaters: [...currentTheaters],
+        newTheaters: isComingSoon ? [] : [...currentTheaters],
         isComingSoon,
         hasOpenTickets,
         releaseDate: movie.releaseDate || null,
@@ -322,46 +368,43 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         nextShowAt: movie.nextShowAt || null,
         showCount: Number(movie.showCount || 0),
         priceRange: movie.priceRange || null,
+        theaterPrices: movie.theaterPrices || null,
         upcomingShowtimes: Array.isArray(movie.upcomingShowtimes) ? movie.upcomingShowtimes : [],
-        comingSoonSignature: nextSignature,
         isDoomsday: doomsday,
-        notifiedTheaters: [...currentTheaters],
+        notifiedTheaters: isComingSoon ? [] : [...currentTheaters],
       };
       openingMap.set(key, entry);
       nextLiveOpenings.set(key, entry);
-      newNotifications.push({
-        movie: entry,
-        addedTheaters: [...currentTheaters],
-        isDoomsday: ticketsLiveForDoomsday,
-        isComingSoon,
-        eventType: hasOpenTickets ? 'tickets-open' : 'coming-soon-added',
-        releaseDate: entry.releaseDate,
-      });
+      if (!isComingSoon) {
+        newNotifications.push({
+          movie: entry,
+          addedTheaters: [...currentTheaters],
+          isDoomsday: ticketsLiveForDoomsday,
+          isComingSoon: false,
+          eventType: 'tickets-open',
+          releaseDate: entry.releaseDate,
+        });
+      }
       continue;
     }
 
-    const prevComingSoon = Boolean(existing.isComingSoon);
-    const prevSignature =
-      existing.comingSoonSignature || (prevComingSoon ? buildComingSoonSignature(existing) : '');
-    const updatedFields =
-      prevComingSoon && isComingSoon && prevSignature && nextSignature && prevSignature !== nextSignature
-        ? diffComingSoonFields(existing, movie)
-        : [];
-
+    const transitionedToRunning = Boolean(prevComingSoon && !isComingSoon);
     const prevLiveTheaters = prevLiveMap.get(key) || new Set();
     const lastSeenMs = existing.lastSeenAt ? Date.parse(existing.lastSeenAt) : 0;
     const returnedAfterLongAbsence =
       !prevLiveMap.has(key) && nowMs - lastSeenMs > RECENT_FLICKER_GRACE_MS;
 
-    const knownTheaters = new Set([
-      ...existing.theaters,
-      ...existing.notifiedTheaters,
-      ...prevLiveTheaters,
-    ]);
+    const knownTheaters = new Set(
+      transitionedToRunning
+        ? []
+        : [...existing.theaters, ...existing.notifiedTheaters, ...prevLiveTheaters]
+    );
 
-    const addedTheaters = returnedAfterLongAbsence
-      ? [...currentTheaters]
-      : currentTheaters.filter((t) => !knownTheaters.has(t));
+    const addedTheaters = isComingSoon
+      ? []
+      : transitionedToRunning || returnedAfterLongAbsence
+        ? [...currentTheaters]
+        : currentTheaters.filter((t) => !knownTheaters.has(t));
 
     // Replace theaters, screens, and screenLinks with the exact live website listings
     // so movies that move screens never accumulate stale historical theaters.
@@ -397,68 +440,49 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
     existing.nextShowAt = movie.nextShowAt || null;
     existing.showCount = Number(movie.showCount || 0);
     existing.priceRange = movie.priceRange || null;
+    existing.theaterPrices = movie.theaterPrices || null;
     existing.upcomingShowtimes = Array.isArray(movie.upcomingShowtimes)
       ? movie.upcomingShowtimes
       : [];
-    existing.comingSoonSignature = nextSignature;
 
-    const currentTheaterSet = new Set(currentTheaters);
-    existing.newTheaters = existing.newTheaters.filter((t) => currentTheaterSet.has(t));
+    if (isComingSoon) {
+      // Coming Soon stays strictly in Coming Soon until it starts running in theatres.
+      existing.isNew = false;
+      existing.newUntil = null;
+      existing.themeUntil = null;
+      existing.newTheaters = [];
+      existing.notifiedTheaters = [];
+    } else {
+      const currentTheaterSet = new Set(currentTheaters);
+      existing.newTheaters = existing.newTheaters.filter((t) => currentTheaterSet.has(t));
 
-    if (addedTheaters.length > 0) {
-      const mergedNewTheaters = [...existing.newTheaters];
-      for (const theater of addedTheaters) {
-        if (!mergedNewTheaters.includes(theater)) {
-          mergedNewTheaters.push(theater);
+      if (transitionedToRunning || addedTheaters.length > 0) {
+        const mergedNewTheaters = transitionedToRunning ? [] : [...existing.newTheaters];
+        for (const theater of addedTheaters) {
+          if (!mergedNewTheaters.includes(theater)) {
+            mergedNewTheaters.push(theater);
+          }
+          if (!existing.notifiedTheaters.includes(theater)) {
+            existing.notifiedTheaters.push(theater);
+          }
         }
-        if (!existing.notifiedTheaters.includes(theater)) {
-          existing.notifiedTheaters.push(theater);
+        existing.detectedAt = nowIso;
+        existing.isNew = true;
+        existing.newUntil = new Date(nowMs + durationMs).toISOString();
+        if (doomsday && hasOpenTickets) {
+          existing.themeUntil = new Date(nowMs + DOOMSDAY_THEME_DURATION_MS).toISOString();
         }
+        existing.newTheaters = mergedNewTheaters;
+
+        newNotifications.push({
+          movie: { ...existing },
+          addedTheaters,
+          isDoomsday: doomsday && hasOpenTickets,
+          isComingSoon: false,
+          eventType: 'tickets-open',
+          releaseDate: existing.releaseDate,
+        });
       }
-      existing.detectedAt = nowIso;
-      existing.isNew = true;
-      existing.newUntil = new Date(nowMs + durationMs).toISOString();
-      if (doomsday && hasOpenTickets) {
-        existing.themeUntil = new Date(nowMs + DOOMSDAY_THEME_DURATION_MS).toISOString();
-      }
-      existing.newTheaters = mergedNewTheaters;
-
-      newNotifications.push({
-        movie: { ...existing },
-        addedTheaters,
-        isDoomsday: doomsday && hasOpenTickets,
-        isComingSoon,
-        eventType: 'tickets-open',
-        releaseDate: existing.releaseDate,
-      });
-    } else if (updatedFields.length > 0) {
-      existing.detectedAt = nowIso;
-      existing.isNew = true;
-      existing.newUntil = new Date(nowMs + durationMs).toISOString();
-
-      newNotifications.push({
-        movie: { ...existing },
-        addedTheaters: [],
-        isDoomsday: false,
-        isComingSoon: true,
-        eventType: 'coming-soon-updated',
-        updatedFields,
-        releaseDate: existing.releaseDate,
-      });
-    } else if (!prevComingSoon && isComingSoon) {
-      existing.detectedAt = nowIso;
-      existing.isNew = true;
-      existing.newUntil = new Date(nowMs + durationMs).toISOString();
-
-      newNotifications.push({
-        movie: { ...existing },
-        addedTheaters: [],
-        isDoomsday: false,
-        isComingSoon: true,
-        eventType: 'coming-soon-updated',
-        updatedFields: ['moved to coming soon'],
-        releaseDate: existing.releaseDate,
-      });
     }
 
     nextLiveOpenings.set(key, existing);
@@ -483,4 +507,5 @@ module.exports = {
   getNewDurationMs,
   sortOpenings,
   applyScanResults,
+  resolveEffectiveComingSoon,
 };

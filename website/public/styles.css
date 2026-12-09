@@ -761,6 +761,18 @@ html.theme-doomsday .screen-btn:not(.screen-btn-closed):hover {
   text-overflow: ellipsis;
 }
 
+.screen-btn-rate {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #fde68a;
+  background: rgba(245, 185, 66, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  flex-shrink: 0;
+}
+
 .screen-btn-arrow {
   display: inline-flex;
   align-items: center;
