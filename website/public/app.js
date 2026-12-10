@@ -9,12 +9,18 @@
   const KARUR_THEATERS = [
     'Ajantha',
     'Ellora',
-    'Thinnappa',
+    'Thinnappa 1',
+    'Thinnappa 2',
     'Amutha',
     'PonAmutha',
     'Kalaiarangam',
     'Kavithalaya',
   ];
+  const THINNAPPA_1_REGEX = /\bthinnappa(?:[\s_-]*(?:screen|audi|scr))?[\s_-]*(?:s)?1\b/i;
+  const THINNAPPA_2_REGEX =
+    /\bthinnappa(?:[\s_-]*(?:screen|audi|scr))?[\s_-]*(?:s)?2\b|\bthinnappa\b(?![^,;|\n]*\b(?:screen|audi|scr)?[\s_-]*1\b)[^,;|\n]*\brgb\s*laser\b/i;
+  const BARE_THINNAPPA_SCREEN_2_HINT = /\b(?:screen|audi|scr)[\s_-]*2\b|\bs2\b|\brgb\s*laser\b/i;
+  const BARE_THINNAPPA_SCREEN_1_HINT = /\b(?:screen|audi|scr)[\s_-]*1\b|\bs1\b/i;
   const FALLBACK_POSTER =
     'data:image/svg+xml;utf8,' +
     encodeURIComponent(
@@ -235,6 +241,13 @@
         return range;
       }
     }
+    if (target === 'thinnappa 1' || target === 'thinnappa 2') {
+      for (const [key, range] of Object.entries(item.theaterPrices)) {
+        if (String(key).trim().toLowerCase() === 'thinnappa' && range) {
+          return range;
+        }
+      }
+    }
     return null;
   }
 
@@ -267,10 +280,9 @@
 
     if (selectedTheater && selectedTheater !== 'all') {
       const target = selectedTheater.toLowerCase();
-      list = list.filter((item) => {
-        const tList = Array.isArray(item.theaters) ? item.theaters : [];
-        return tList.some((t) => String(t || '').trim().toLowerCase() === target);
-      });
+      list = list.filter((item) =>
+        getItemCanonicalTheaters(item, 'theaters').some((t) => t.toLowerCase() === target)
+      );
     }
 
     return list;
@@ -299,15 +311,31 @@
     return normalizeUrlValue(raw, WEBSITE_URL);
   }
 
-  function matchCanonicalTheater(text) {
+  function isBareThinnappaText(text) {
+    const source = String(text || '');
+    return /\bthinnappa\b/i.test(source) && !THINNAPPA_1_REGEX.test(source) && !THINNAPPA_2_REGEX.test(source);
+  }
+
+  function matchCanonicalTheater(text, fallbackScreen = '') {
     const source = String(text || '');
     if (!source) return '';
     if (/\bpon[\s_-]*amutha\b/i.test(source)) return 'PonAmutha';
     const withoutPon = source.replace(/\bpon[\s_-]*amutha\b/gi, ' ');
+    if (THINNAPPA_1_REGEX.test(withoutPon)) return 'Thinnappa 1';
+    if (THINNAPPA_2_REGEX.test(withoutPon)) return 'Thinnappa 2';
+    if (/\bthinnappa\b/i.test(withoutPon)) {
+      const hint = String(fallbackScreen || '');
+      if (THINNAPPA_2_REGEX.test(hint) || BARE_THINNAPPA_SCREEN_2_HINT.test(hint)) {
+        return 'Thinnappa 2';
+      }
+      if (THINNAPPA_1_REGEX.test(hint) || BARE_THINNAPPA_SCREEN_1_HINT.test(hint)) {
+        return 'Thinnappa 1';
+      }
+      return 'Thinnappa 1';
+    }
     const list = [
       { name: 'Ajantha', regex: /\bajantha\b/i },
       { name: 'Ellora', regex: /\bellora\b/i },
-      { name: 'Thinnappa', regex: /\bthinnappa\b/i },
       { name: 'Amutha', regex: /\bamutha\b/i },
       { name: 'Kalaiarangam', regex: /\bkalaiarangam\b/i },
       { name: 'Kavithalaya', regex: /\bkavithalaya\b/i },
@@ -319,23 +347,67 @@
   }
 
   function formatScreenButtonLabels(rawTheater, rawScreen) {
-    const theater =
-      matchCanonicalTheater(rawTheater) ||
-      matchCanonicalTheater(rawScreen) ||
-      String(rawTheater || rawScreen || 'Karur Cinemas').trim();
+    const rawTheaterStr = String(rawTheater || '').trim();
     const screenStr = String(rawScreen || '').trim();
+    const theater = isBareThinnappaText(rawTheaterStr)
+      ? matchCanonicalTheater(screenStr) || matchCanonicalTheater(rawTheaterStr, screenStr)
+      : matchCanonicalTheater(rawTheaterStr, screenStr) ||
+        matchCanonicalTheater(screenStr) ||
+        rawTheaterStr ||
+        screenStr ||
+        'Karur Cinemas';
     if (!screenStr) {
       return { theater, meta: '' };
     }
     const escapedTheater = theater.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    let meta = screenStr
-      .replace(/\bpon[\s_-]*amutha\b/gi, '')
-      .replace(new RegExp(`\\b${escapedTheater}\\b`, 'i'), '')
+    let meta = screenStr.replace(/\bpon[\s_-]*amutha\b/gi, '');
+    if (theater === 'Thinnappa 1' || theater === 'Thinnappa 2') {
+      meta = meta
+        .replace(/\bthinnappa(?:[\s_-]*(?:screen|audi|scr))?[\s_-]*(?:s)?[12]?\b/gi, '')
+        .replace(/^(?:screen|audi|scr)[\s_-]*[12]\b/i, '');
+    } else {
+      meta = meta.replace(new RegExp(`\\b${escapedTheater}\\b`, 'i'), '');
+    }
+    meta = meta
       .replace(/^[\s\-:•,|]+|[\s\-:•,|]+$/g, '')
       .replace(/\s+/g, ' ')
       .trim();
     if (/^screen$/i.test(meta)) meta = '';
     return { theater, meta };
+  }
+
+  function getItemCanonicalTheaters(item, field = 'theaters') {
+    const rawList = Array.isArray(item?.[field]) ? item[field] : [];
+    const out = [];
+    let resolvedLegacyThinnappa = null;
+    const getLegacyThinnappaScreens = () => {
+      if (resolvedLegacyThinnappa) return resolvedLegacyThinnappa;
+      const found = [];
+      for (const entry of getScreenEntries(item)) {
+        if (
+          (entry.theater === 'Thinnappa 1' || entry.theater === 'Thinnappa 2') &&
+          !found.includes(entry.theater)
+        ) {
+          found.push(entry.theater);
+        }
+      }
+      resolvedLegacyThinnappa = found.length > 0 ? found : ['Thinnappa 1'];
+      return resolvedLegacyThinnappa;
+    };
+
+    for (const raw of rawList) {
+      const str = String(raw || '').trim();
+      if (!str) continue;
+      if (isBareThinnappaText(str)) {
+        for (const t of getLegacyThinnappaScreens()) {
+          if (!out.includes(t)) out.push(t);
+        }
+        continue;
+      }
+      const canonical = matchCanonicalTheater(str) || str;
+      if (!out.includes(canonical)) out.push(canonical);
+    }
+    return out;
   }
 
   function getScreenEntries(item) {
@@ -350,7 +422,10 @@
         /\b(?:screen|audi)[\s_-]*(\d+)\b|\bs(\d+)\b/i
       );
       const screenNum = numMatch ? numMatch[1] || numMatch[2] : '';
-      const baseKey = `${theater.toLowerCase()}${screenNum ? `::screen-${screenNum}` : ''}`;
+      const baseKey =
+        theater === 'Thinnappa 1' || theater === 'Thinnappa 2'
+          ? theater.toLowerCase()
+          : `${theater.toLowerCase()}${screenNum ? `::screen-${screenNum}` : ''}`;
       if (!baseKey) return;
       const existing = entries.find((e) => e._key === baseKey);
       if (existing) {
@@ -495,7 +570,7 @@
     screenActions.className = `screen-actions ${
       screenEntries.length > 1 ? 'screen-actions-multi' : 'screen-actions-single'
     }`;
-    const newTheaterSet = new Set(Array.isArray(item.newTheaters) ? item.newTheaters : []);
+    const newTheaterSet = new Set(getItemCanonicalTheaters(item, 'newTheaters'));
 
     for (const entry of screenEntries) {
       const isNewScreen = isLive && newActive && newTheaterSet.has(entry.theater);
@@ -595,7 +670,18 @@
       const valid = [];
       const seen = new Set();
       for (const entry of parsed) {
-        const canonical = matchCanonicalTheater(entry) || String(entry || '').trim();
+        const rawEntry = String(entry || '').trim();
+        if (!rawEntry) continue;
+        if (isBareThinnappaText(rawEntry)) {
+          for (const splitName of ['Thinnappa 1', 'Thinnappa 2']) {
+            if (!seen.has(splitName)) {
+              seen.add(splitName);
+              valid.push(splitName);
+            }
+          }
+          continue;
+        }
+        const canonical = matchCanonicalTheater(rawEntry) || rawEntry;
         if (canonical && KARUR_THEATERS.includes(canonical) && !seen.has(canonical)) {
           seen.add(canonical);
           valid.push(canonical);
@@ -797,13 +883,12 @@
 
     for (const item of openings) {
       const itemNew = isItemNewActive(item);
-      const newSet = new Set(Array.isArray(item.newTheaters) ? item.newTheaters : []);
-      for (const rawT of Array.isArray(item.theaters) ? item.theaters : []) {
-        const canonical = matchCanonicalTheater(rawT) || rawT;
+      const newSet = new Set(getItemCanonicalTheaters(item, 'newTheaters'));
+      for (const canonical of getItemCanonicalTheaters(item, 'theaters')) {
         if (counts.has(canonical)) {
           counts.set(canonical, counts.get(canonical) + 1);
         }
-        if (itemNew && (newSet.has(canonical) || newSet.has(rawT))) {
+        if (itemNew && newSet.has(canonical)) {
           newByTheater.add(canonical);
         }
       }

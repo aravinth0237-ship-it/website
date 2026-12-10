@@ -83,17 +83,21 @@ const SAMPLE_KARUR_HTML = `
 </body>
 </html>`;
 
-test('Theater extraction distinguishes PonAmutha from Amutha and detects all 7 theaters', () => {
+test('Theater extraction distinguishes PonAmutha from Amutha, splits Thinnappa into 1 & 2, and detects all 8 theaters', () => {
   assert.deepEqual(extractTheaterNames('[Screen : PonAmutha Dolby Atmos]'), ['PonAmutha']);
   assert.deepEqual(extractTheaterNames('[Screen : Amutha 4K Dolby Atmos, Thinnappa Screen-2]'), [
-    'Thinnappa',
+    'Thinnappa 2',
     'Amutha',
   ]);
   assert.deepEqual(
-    extractTheaterNames('Ajantha, Ellora, Thinnappa, Amutha, PonAmutha, Kalaiarangam, Kavithalaya'),
-    ['PonAmutha', 'Ajantha', 'Ellora', 'Thinnappa', 'Amutha', 'Kalaiarangam', 'Kavithalaya']
+    extractTheaterNames('[Screen : Thinnappa Screen-1 4K Dolby Atmos, Thinnappa Screen-2 RGB Laser Atmos]'),
+    ['Thinnappa 1', 'Thinnappa 2']
   );
-  assert.equal(THEATERS.length, 7);
+  assert.deepEqual(
+    extractTheaterNames('Ajantha, Ellora, Thinnappa 1, Thinnappa 2, Amutha, PonAmutha, Kalaiarangam, Kavithalaya'),
+    ['PonAmutha', 'Ajantha', 'Ellora', 'Thinnappa 1', 'Thinnappa 2', 'Amutha', 'Kalaiarangam', 'Kavithalaya']
+  );
+  assert.equal(THEATERS.length, 8);
 });
 
 test('Outer scanner fetches ONLY WEBSITE_URL with browser User-Agent and merges duplicate movie cards', async () => {
@@ -119,7 +123,7 @@ test('Outer scanner fetches ONLY WEBSITE_URL with browser User-Agent and merges 
   const deliveryBoy = result.movies.find((m) => m.title === 'Delivery Boy');
   assert.deepEqual(deliveryBoy.screens, ['Ellora 4K Dolby Atmos']);
   const om = result.movies.find((m) => m.title === 'O.M');
-  assert.deepEqual(om.theaters, ['Ajantha', 'Thinnappa']);
+  assert.deepEqual(om.theaters, ['Ajantha', 'Thinnappa 1']);
   const niram = result.movies.find((m) => m.title === 'Niram');
   assert.deepEqual(niram.theaters, ['PonAmutha']);
   assert.equal(niram.link, WEBSITE_URL);
@@ -995,7 +999,7 @@ test('Scanner preserves separate per-screen bookingUrls across duplicate movie c
   assert.equal(train.screenLinks.length, 2);
   assert.equal(train.screenLinks[0].theater, 'Kalaiarangam');
   assert.equal(train.screenLinks[0].bookingUrl, 'https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D');
-  assert.equal(train.screenLinks[1].theater, 'Thinnappa');
+  assert.equal(train.screenLinks[1].theater, 'Thinnappa 2');
   assert.equal(train.screenLinks[1].bookingUrl, 'https://www.karurcinemas.com/movies/czozOiJUUk4iOw%3D%3D');
 
   const hello = scanRes.movies.find((m) => m.title === 'Hello Kadhal');
@@ -1420,15 +1424,15 @@ test('Scanner enriches screenLinks when theater is inferred after HTML parse and
 
   assert.equal(res.ok, true);
   assert.equal(res.movies.length, 1);
-  assert.deepEqual(res.movies[0].theaters, ['Thinnappa']);
+  assert.deepEqual(res.movies[0].theaters, ['Thinnappa 1', 'Thinnappa 2']);
   assert.deepEqual(res.movies[0].screenLinks, [
     {
-      theater: 'Thinnappa',
+      theater: 'Thinnappa 1',
       screen: 'Screen-1 4K Dolby Atmos',
       bookingUrl: 'https://www.karurcinemas.com/movies/dual-s1',
     },
     {
-      theater: 'Thinnappa',
+      theater: 'Thinnappa 2',
       screen: 'RGB Laser Atmos',
       bookingUrl: 'https://www.karurcinemas.com/movies/dual-s2',
     },
@@ -2020,17 +2024,17 @@ test('Scanner supports updated Karur Cinemas Nuxt + Roftr API layout and extract
 
   const train = result.movies.find((m) => m.title === 'Train');
   assert.equal(train.isComingSoon, false);
-  assert.deepEqual(train.theaters, ['Kalaiarangam', 'Thinnappa']);
+  assert.deepEqual(train.theaters, ['Kalaiarangam', 'Thinnappa 2']);
   assert.deepEqual(train.screens, ['Kalaiarangam 4K', 'Thinnappa Screen-2 RGB Laser Atmos']);
   assert.equal(train.screenLinks.length, 2);
   assert.equal(train.screenLinks[0].theater, 'Kalaiarangam');
-  assert.equal(train.screenLinks[1].theater, 'Thinnappa');
+  assert.equal(train.screenLinks[1].theater, 'Thinnappa 2');
 
   const doom = result.movies.find((m) => m.title === 'Avengers: Doomsday');
   assert.ok(doom);
   assert.equal(doom.isComingSoon, true);
   assert.equal(doom.hasOpenTickets, true);
-  assert.deepEqual(doom.theaters, ['Thinnappa']);
+  assert.deepEqual(doom.theaters, ['Thinnappa 1']);
   assert.equal(doom.bookingUrl, 'https://karurcinemas.com/movies/avengers-doomsday');
 });
 
@@ -2172,14 +2176,14 @@ test('Coming Soon movies stay in Coming Soon until running in theatre, then ente
   assert.equal(stepRunningDay.newNotifications.length, 1);
   assert.equal(stepRunningDay.newNotifications[0].eventType, 'tickets-open');
   assert.equal(stepRunningDay.newNotifications[0].isComingSoon, false);
-  assert.deepEqual(stepRunningDay.newNotifications[0].addedTheaters, ['Thinnappa']);
+  assert.deepEqual(stepRunningDay.newNotifications[0].addedTheaters, ['Thinnappa 1']);
 
   const jnRunning = stepRunningDay.state.openings.find((o) => o.id === 'jana-nayagan');
   assert.equal(jnRunning.isComingSoon, false);
   assert.equal(jnRunning.isNew, true);
   assert.equal(Date.parse(jnRunning.newUntil) - tReleaseDay, NORMAL_NEW_DURATION_MS);
-  assert.deepEqual(jnRunning.newTheaters, ['Thinnappa']);
-  assert.deepEqual(jnRunning.notifiedTheaters, ['Thinnappa']);
+  assert.deepEqual(jnRunning.newTheaters, ['Thinnappa 1']);
+  assert.deepEqual(jnRunning.notifiedTheaters, ['Thinnappa 1']);
 
   const sentPayloads = [];
   const fakeSender = async (_, bodyStr) => sentPayloads.push(JSON.parse(bodyStr));
@@ -2746,7 +2750,7 @@ test('Streamlined dashboard highlights rate and theater names, omits clutter con
   const card1FooterTheaters = cards[0]
     .querySelectorAllByClass('screen-btn-name')
     .map((el) => el.textContent);
-  assert.deepEqual(card1FooterTheaters, ['Kalaiarangam', 'Thinnappa']);
+  assert.deepEqual(card1FooterTheaters, ['Kalaiarangam', 'Thinnappa 2']);
 
   // Detected time shows on all movie cards with detectedAt, including after the 24h window expires
   assert.equal(cards[0].querySelectorAllByClass('detected-time').length, 1);
@@ -3032,7 +3036,8 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
     'all',
     'Ajantha',
     'Ellora',
-    'Thinnappa',
+    'Thinnappa 1',
+    'Thinnappa 2',
     'Amutha',
     'PonAmutha',
     'Kalaiarangam',
@@ -3047,7 +3052,7 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
   kavSwipeBtn.dispatch('pointermove', { pointerType: 'touch', clientX: 180, clientY: 51 });
   await new Promise((resolve) => setTimeout(resolve, 480));
   assert.equal(findChip(session1.ids, 'Kavithalaya').dataset.pinned, 'false');
-  assert.equal(getTheaterOrder(session1.ids)[7], 'Kavithalaya');
+  assert.equal(getTheaterOrder(session1.ids)[8], 'Kavithalaya');
 
   // 2. Scroll event on bar also cancels active long press
   const elloraScrollBtn = findChip(session1.ids, 'Ellora');
@@ -3085,7 +3090,8 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
     'Kavithalaya',
     'Ajantha',
     'Ellora',
-    'Thinnappa',
+    'Thinnappa 1',
+    'Thinnappa 2',
     'Amutha',
     'PonAmutha',
     'Kalaiarangam',
@@ -3113,7 +3119,8 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
     'Kavithalaya',
     'Ellora',
     'Ajantha',
-    'Thinnappa',
+    'Thinnappa 1',
+    'Thinnappa 2',
     'Amutha',
     'PonAmutha',
     'Kalaiarangam',
@@ -3136,7 +3143,8 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
     'Kavithalaya',
     'Ellora',
     'Ajantha',
-    'Thinnappa',
+    'Thinnappa 1',
+    'Thinnappa 2',
     'Amutha',
     'PonAmutha',
     'Kalaiarangam',
@@ -3153,7 +3161,8 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
     'all',
     'Ellora',
     'Ajantha',
-    'Thinnappa',
+    'Thinnappa 1',
+    'Thinnappa 2',
     'Amutha',
     'PonAmutha',
     'Kalaiarangam',
@@ -3925,4 +3934,419 @@ test('Notification clicks (Service Worker & local) open our website on the match
   assert.equal(externalWindowsOpened.length, 0);
   assert.equal(tabButtons[1].classList.contains('active'), true);
   assert.equal(shownLocalNotifs[0].closed, true);
+});
+
+test('Thinnappa 1 and Thinnappa 2 migrate legacy state without false notifications and split across all UI theater rows', async () => {
+  // 1. Legacy state.json with "Thinnappa" upgrades cleanly to "Thinnappa 1" & "Thinnappa 2" on status & rescan
+  const legacyState = {
+    lastChecked: '2026-12-09T12:00:00.000Z',
+    openings: [
+      {
+        id: 'makkal-kavalan',
+        title: 'Makkal Kavalan',
+        theaters: ['Thinnappa'],
+        screens: ['Thinnappa Screen-1 4K Dolby Atmos'],
+        screenLinks: [
+          {
+            theater: 'Thinnappa',
+            screen: 'Thinnappa Screen-1 4K Dolby Atmos',
+            bookingUrl: 'https://karurcinemas.com/movies/makkal-kavalan',
+          },
+        ],
+        bookingUrl: 'https://karurcinemas.com/movies/makkal-kavalan',
+        detectedAt: '2026-12-07T07:49:57.051Z',
+        lastSeenAt: '2026-12-09T12:00:00.000Z',
+        isLive: true,
+        isNew: false,
+        newUntil: null,
+        newTheaters: [],
+        notifiedTheaters: ['Thinnappa'],
+        theaterPrices: { Thinnappa: { min: 180, max: 180 } },
+        upcomingShowtimes: [
+          {
+            id: 3004815,
+            theater: 'Thinnappa',
+            screen: 'Thinnappa Screen-1 4K Dolby Atmos',
+            startTime: '2026-12-10T11:00:00+05:30',
+          },
+        ],
+      },
+      {
+        id: 'train',
+        title: 'Train',
+        theaters: ['Kalaiarangam', 'Thinnappa'],
+        screens: ['Kalaiarangam 4K Dolby Atmos', 'Thinnappa Screen-2 RGB Laser Atmos'],
+        screenLinks: [
+          {
+            theater: 'Kalaiarangam',
+            screen: 'Kalaiarangam 4K Dolby Atmos',
+            bookingUrl: 'https://karurcinemas.com/movies/train',
+          },
+          {
+            theater: 'Thinnappa',
+            screen: 'Thinnappa Screen-2 RGB Laser Atmos',
+            bookingUrl: 'https://karurcinemas.com/movies/train',
+          },
+        ],
+        bookingUrl: 'https://karurcinemas.com/movies/train',
+        detectedAt: '2026-12-07T07:49:57.051Z',
+        lastSeenAt: '2026-12-09T12:00:00.000Z',
+        isLive: true,
+        isNew: false,
+        newUntil: null,
+        newTheaters: [],
+        notifiedTheaters: ['Kalaiarangam', 'Thinnappa'],
+        theaterPrices: {
+          Kalaiarangam: { min: 180, max: 180 },
+          Thinnappa: { min: 180, max: 180 },
+        },
+        upcomingShowtimes: [
+          {
+            id: 4737673,
+            theater: 'Thinnappa',
+            screen: 'Thinnappa Screen-2 RGB Laser Atmos',
+            startTime: '2026-12-10T11:00:00+05:30',
+          },
+        ],
+      },
+    ],
+    lastWebsiteMovies: [
+      {
+        id: 'makkal-kavalan',
+        title: 'Makkal Kavalan',
+        theaters: ['Thinnappa'],
+        screens: ['Thinnappa Screen-1 4K Dolby Atmos'],
+      },
+      {
+        id: 'train',
+        title: 'Train',
+        theaters: ['Kalaiarangam', 'Thinnappa'],
+        screens: ['Kalaiarangam 4K Dolby Atmos', 'Thinnappa Screen-2 RGB Laser Atmos'],
+      },
+    ],
+  };
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-thinnappa-split-'));
+  const stateFile = path.join(tmpDir, 'state.json');
+  fs.writeFileSync(stateFile, JSON.stringify(legacyState));
+
+  const pushed = [];
+  const appBundle = createApp({
+    stateFile,
+    scanWebsite: async () => ({
+      ok: true,
+      movies: [
+        {
+          id: 'makkal-kavalan',
+          title: 'Makkal Kavalan',
+          theaters: ['Thinnappa 1'],
+          screens: ['Thinnappa Screen-1 4K Dolby Atmos'],
+          screenLinks: [
+            {
+              theater: 'Thinnappa 1',
+              screen: 'Thinnappa Screen-1 4K Dolby Atmos',
+              bookingUrl: 'https://karurcinemas.com/movies/makkal-kavalan',
+            },
+          ],
+          bookingUrl: 'https://karurcinemas.com/movies/makkal-kavalan',
+          priceRange: { min: 180, max: 180 },
+          theaterPrices: { 'Thinnappa 1': { min: 180, max: 180 } },
+        },
+        {
+          id: 'train',
+          title: 'Train',
+          theaters: ['Kalaiarangam', 'Thinnappa 2'],
+          screens: ['Kalaiarangam 4K Dolby Atmos', 'Thinnappa Screen-2 RGB Laser Atmos'],
+          screenLinks: [
+            {
+              theater: 'Kalaiarangam',
+              screen: 'Kalaiarangam 4K Dolby Atmos',
+              bookingUrl: 'https://karurcinemas.com/movies/train',
+            },
+            {
+              theater: 'Thinnappa 2',
+              screen: 'Thinnappa Screen-2 RGB Laser Atmos',
+              bookingUrl: 'https://karurcinemas.com/movies/train',
+            },
+          ],
+          bookingUrl: 'https://karurcinemas.com/movies/train',
+          priceRange: { min: 180, max: 180 },
+          theaterPrices: {
+            Kalaiarangam: { min: 180, max: 180 },
+            'Thinnappa 2': { min: 180, max: 180 },
+          },
+        },
+      ],
+    }),
+    notifyNewOpening: async (ev) => {
+      pushed.push(ev);
+      return { count: 1, results: [{ sent: 1 }] };
+    },
+  });
+
+  const server = http.createServer(appBundle.app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // Even before scan, /api/status migrates legacy Thinnappa entries to Thinnappa 1 & Thinnappa 2
+    const preStatus = await (await fetch(`${baseUrl}/api/status`)).json();
+    const preMakkal = preStatus.openings.find((o) => o.id === 'makkal-kavalan');
+    const preTrain = preStatus.openings.find((o) => o.id === 'train');
+    assert.deepEqual(preMakkal.theaters, ['Thinnappa 1']);
+    assert.deepEqual(preMakkal.screenLinks[0].theater, 'Thinnappa 1');
+    assert.deepEqual(preMakkal.theaterPrices, { 'Thinnappa 1': { min: 180, max: 180 } });
+    assert.deepEqual(preTrain.theaters, ['Kalaiarangam', 'Thinnappa 2']);
+    assert.deepEqual(preTrain.screenLinks[1].theater, 'Thinnappa 2');
+    assert.deepEqual(preTrain.theaterPrices['Thinnappa 2'], { min: 180, max: 180 });
+
+    // Rescan with Thinnappa 1 & Thinnappa 2 does NOT trigger duplicate New Updates or push notifications
+    const checkJson = await (await fetch(`${baseUrl}/api/check-now`, { method: 'POST' })).json();
+    assert.equal(checkJson.newAdded, 0);
+    assert.equal(pushed.length, 0);
+  } finally {
+    appBundle.clearTimers();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 2. Frontend theater filter row, card footer rows, and legacy pinned "Thinnappa" migration
+  const publicDir = path.join(__dirname, '..', 'public');
+  const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
+
+  function createClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) =>
+        force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : force ? set.add(c) : set.delete(c),
+      contains: (c) => set.has(c),
+    };
+  }
+
+  function createElement(tagName) {
+    return {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      className: '',
+      textContent: '',
+      _innerHTML: '',
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(val) {
+        this._innerHTML = String(val || '');
+        if (!this._innerHTML) this.children = [];
+      },
+      dataset: {},
+      attributes: {},
+      children: [],
+      parentNode: null,
+      listeners: {},
+      classList: createClassList(),
+      setAttribute(name, val) {
+        this.attributes[name] = String(val);
+        if (name === 'class') this.className = String(val);
+      },
+      appendChild(child) {
+        if (!child) return child;
+        if (child.isFragment) {
+          for (const item of child.children) {
+            item.parentNode = this;
+            this.children.push(item);
+          }
+          child.children = [];
+          return child;
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      click() {
+        for (const fn of this.listeners.click || []) {
+          fn({ type: 'click', target: this, preventDefault() {} });
+        }
+      },
+      closest() {
+        return null;
+      },
+      querySelectorAllByClass(cls) {
+        const matches = [];
+        const walk = (node) => {
+          for (const child of node.children || []) {
+            if (String(child.className || '').split(/\s+/).includes(cls)) {
+              matches.push(child);
+            }
+            walk(child);
+          }
+        };
+        walk(this);
+        return matches;
+      },
+    };
+  }
+
+  const ids = new Map();
+  for (const id of [
+    'doomsday-banner',
+    'meta-theme-color',
+    'last-checked-text',
+    'live-stream-pill',
+    'live-stream-label',
+    'cards-grid',
+    'empty-state',
+    'count-all',
+    'count-new',
+    'count-soon',
+    'theater-filter-bar',
+    'check-now-btn',
+    'enable-notifications-btn',
+    'toast-bar',
+  ]) {
+    ids.set(id, createElement('div'));
+  }
+
+  const tabButtons = ['all', 'new', 'soon'].map((tab) => {
+    const btn = createElement('button');
+    btn.dataset.tab = tab;
+    if (tab === 'all') btn.classList.add('active');
+    return btn;
+  });
+
+  const storage = new Map([['kc_pinned_theaters_v1', JSON.stringify(['Thinnappa'])]]);
+  const sandbox = {
+    window: { location: { search: '', origin: 'http://localhost:3000' }, open: () => {}, atob: () => '' },
+    document: {
+      documentElement: createElement('html'),
+      getElementById: (id) => ids.get(id) || null,
+      querySelectorAll: (sel) => (sel === '.tab-btn' ? tabButtons : []),
+      createElement,
+      createDocumentFragment: () => ({
+        isFragment: true,
+        children: [],
+        appendChild(c) {
+          this.children.push(c);
+          return c;
+        },
+      }),
+    },
+    URL,
+    URLSearchParams,
+    AbortController,
+    Date,
+    Set,
+    Map,
+    Array,
+    Number,
+    String,
+    Boolean,
+    JSON,
+    Math,
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    navigator: {},
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        lastChecked: new Date().toISOString(),
+        openings: [
+          {
+            id: 'makkal-kavalan',
+            title: 'Makkal Kavalan',
+            theaters: ['Thinnappa 1'],
+            screens: ['Thinnappa Screen-1 4K Dolby Atmos'],
+            screenLinks: [
+              {
+                theater: 'Thinnappa 1',
+                screen: 'Thinnappa Screen-1 4K Dolby Atmos',
+                bookingUrl: 'https://karurcinemas.com/movies/makkal-kavalan',
+              },
+            ],
+            bookingUrl: 'https://karurcinemas.com/movies/makkal-kavalan',
+            detectedAt: '2026-12-07T07:49:57.051Z',
+            isLive: true,
+          },
+          {
+            id: 'train',
+            title: 'Train',
+            theaters: ['Kalaiarangam', 'Thinnappa 2'],
+            screens: ['Kalaiarangam 4K Dolby Atmos', 'Thinnappa Screen-2 RGB Laser Atmos'],
+            screenLinks: [
+              {
+                theater: 'Kalaiarangam',
+                screen: 'Kalaiarangam 4K Dolby Atmos',
+                bookingUrl: 'https://karurcinemas.com/movies/train',
+              },
+              {
+                theater: 'Thinnappa 2',
+                screen: 'Thinnappa Screen-2 RGB Laser Atmos',
+                bookingUrl: 'https://karurcinemas.com/movies/train',
+              },
+            ],
+            bookingUrl: 'https://karurcinemas.com/movies/train',
+            detectedAt: '2026-12-07T07:49:57.051Z',
+            isLive: true,
+          },
+        ],
+      }),
+    }),
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+
+  vm.runInNewContext(appCode, sandbox);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  const chips = ids.get('theater-filter-bar').querySelectorAllByClass('theater-filter-btn');
+  const chipTheaters = chips.map((b) => b.dataset.theater);
+  assert.equal(chipTheaters.includes('Thinnappa'), false);
+  assert.deepEqual(chipTheaters.slice(0, 3), ['all', 'Thinnappa 1', 'Thinnappa 2']);
+
+  const t1Chip = chips.find((b) => b.dataset.theater === 'Thinnappa 1');
+  const t2Chip = chips.find((b) => b.dataset.theater === 'Thinnappa 2');
+  assert.equal(t1Chip.querySelectorAllByClass('tf-count')[0].textContent, '1');
+  assert.equal(t2Chip.querySelectorAllByClass('tf-count')[0].textContent, '1');
+
+  const cards = ids.get('cards-grid').querySelectorAllByClass('movie-card');
+  assert.equal(cards[0].querySelectorAllByClass('screen-btn-name')[0].textContent, 'Thinnappa 1');
+  assert.equal(cards[0].querySelectorAllByClass('screen-btn-meta')[0].textContent, '4K Dolby Atmos');
+  assert.deepEqual(
+    cards[1].querySelectorAllByClass('screen-btn-name').map((el) => el.textContent),
+    ['Kalaiarangam', 'Thinnappa 2']
+  );
+  assert.equal(cards[1].querySelectorAllByClass('screen-btn-meta')[1].textContent, 'RGB Laser Atmos');
+
+  // Filtering by Thinnappa 1 shows Makkal Kavalan only; Thinnappa 2 shows Train only
+  t1Chip.click();
+  assert.deepEqual(
+    ids
+      .get('cards-grid')
+      .querySelectorAllByClass('movie-title')
+      .map((el) => el.textContent),
+    ['Makkal Kavalan']
+  );
+
+  ids
+    .get('theater-filter-bar')
+    .querySelectorAllByClass('theater-filter-btn')
+    .find((b) => b.dataset.theater === 'Thinnappa 2')
+    .click();
+  assert.deepEqual(
+    ids
+      .get('cards-grid')
+      .querySelectorAllByClass('movie-title')
+      .map((el) => el.textContent),
+    ['Train']
+  );
 });

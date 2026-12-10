@@ -2,11 +2,13 @@ const path = require('path');
 
 const WEBSITE_URL = 'https://karurcinemas.com';
 
-// Canonical list of Karur theaters; PonAmutha must always be checked before Amutha.
+// Canonical list of Karur theaters; PonAmutha must always be checked before Amutha,
+// and Thinnappa is split into Thinnappa 1 and Thinnappa 2.
 const THEATERS = [
   'Ajantha',
   'Ellora',
-  'Thinnappa',
+  'Thinnappa 1',
+  'Thinnappa 2',
   'Amutha',
   'PonAmutha',
   'Kalaiarangam',
@@ -57,9 +59,20 @@ function normalizeMovieKey(title) {
     .replace(/^-+|-+$/g, '');
 }
 
+const THINNAPPA_1_REGEX = /\bthinnappa(?:[\s_-]*(?:screen|audi|scr))?[\s_-]*(?:s)?1\b/i;
+const THINNAPPA_2_REGEX =
+  /\bthinnappa(?:[\s_-]*(?:screen|audi|scr))?[\s_-]*(?:s)?2\b|\bthinnappa(?:[\s_-]*(?:screen|audi|scr))?[\s_-]*1\s*(?:&|and|\/|\+)\s*(?:(?:screen|audi|scr)[\s_-]*)?(?:s)?2\b|\bthinnappa\b(?![^,;|\n]*\b(?:screen|audi|scr)?[\s_-]*1\b)[^,;|\n]*\brgb\s*laser\b/i;
+const BARE_THINNAPPA_SCREEN_2_HINT = /\b(?:screen|audi|scr)[\s_-]*2\b|\bs2\b|\brgb\s*laser\b/i;
+const BARE_THINNAPPA_SCREEN_1_HINT = /\b(?:screen|audi|scr)[\s_-]*1\b|\bs1\b/i;
+
+function isBareThinnappaText(text) {
+  const source = String(text || '');
+  return /\bthinnappa\b/i.test(source) && !THINNAPPA_1_REGEX.test(source) && !THINNAPPA_2_REGEX.test(source);
+}
+
 /**
  * Extracts canonical Karur theater names from screen/poster text.
- * Checks PonAmutha before Amutha so PonAmutha never falsely matches Amutha.
+ * Checks PonAmutha before Amutha and splits Thinnappa into Thinnappa 1 & Thinnappa 2.
  * @param {string} text
  * @returns {string[]}
  */
@@ -73,37 +86,79 @@ function extractTheaterNames(text) {
   }
   const withoutPonAmutha = source.replace(/\bpon[\s_-]*amutha\b/gi, ' ');
 
-  const patterns = [
-    { name: 'Ajantha', regex: /\bajantha\b/i },
-    { name: 'Ellora', regex: /\bellora\b/i },
-    { name: 'Thinnappa', regex: /\bthinnappa\b/i },
-    { name: 'Amutha', regex: /\bamutha\b/i },
-    { name: 'Kalaiarangam', regex: /\bkalaiarangam\b/i },
-    { name: 'Kavithalaya', regex: /\bkavithalaya\b/i },
-  ];
+  const hasThinnappa1 = THINNAPPA_1_REGEX.test(withoutPonAmutha);
+  const hasThinnappa2 = THINNAPPA_2_REGEX.test(withoutPonAmutha);
+  const withoutExplicitThinnappa = withoutPonAmutha
+    .replace(new RegExp(THINNAPPA_1_REGEX.source, 'gi'), ' ')
+    .replace(new RegExp(THINNAPPA_2_REGEX.source, 'gi'), ' ');
+  const hasBareThinnappa = /\bthinnappa\b/i.test(withoutExplicitThinnappa);
 
-  for (const { name, regex } of patterns) {
-    if (regex.test(withoutPonAmutha) && !found.includes(name)) {
-      found.push(name);
-    }
-  }
+  const pushUnique = (name) => {
+    if (name && !found.includes(name)) found.push(name);
+  };
+
+  if (/\bajantha\b/i.test(withoutPonAmutha)) pushUnique('Ajantha');
+  if (/\bellora\b/i.test(withoutPonAmutha)) pushUnique('Ellora');
+  if (hasThinnappa1) pushUnique('Thinnappa 1');
+  if (hasThinnappa2) pushUnique('Thinnappa 2');
+  if (!hasThinnappa1 && !hasThinnappa2 && hasBareThinnappa) pushUnique('Thinnappa 1');
+  if (/\bamutha\b/i.test(withoutPonAmutha)) pushUnique('Amutha');
+  if (/\bkalaiarangam\b/i.test(withoutPonAmutha)) pushUnique('Kalaiarangam');
+  if (/\bkavithalaya\b/i.test(withoutPonAmutha)) pushUnique('Kavithalaya');
 
   return found;
 }
 
 /**
+ * Resolves a theater + screen pair into a canonical theater name, using screen hints
+ * when the theater name is bare "Thinnappa".
+ * @param {string} rawTheater
+ * @param {string} [rawScreen]
+ * @returns {string}
+ */
+function resolveCanonicalTheater(rawTheater, rawScreen = '') {
+  const theaterStr = String(rawTheater || '').trim();
+  const screenStr = String(rawScreen || '').trim();
+
+  if (theaterStr) {
+    if (isBareThinnappaText(theaterStr)) {
+      const fromScreen = extractTheaterNames(screenStr).filter((t) => t.startsWith('Thinnappa '));
+      if (fromScreen.length > 0) return fromScreen[0];
+      if (BARE_THINNAPPA_SCREEN_2_HINT.test(screenStr)) return 'Thinnappa 2';
+      if (BARE_THINNAPPA_SCREEN_1_HINT.test(screenStr)) return 'Thinnappa 1';
+      return 'Thinnappa 1';
+    }
+    const fromTheater = extractTheaterNames(theaterStr);
+    if (fromTheater.length > 0) return fromTheater[0];
+  }
+
+  const fromScreen = extractTheaterNames(screenStr);
+  if (fromScreen.length > 0) return fromScreen[0];
+  return theaterStr;
+}
+
+/**
  * Fallback theater inference from poster CDN hostnames only when HTML and OCR yield none.
  * @param {string} posterUrl
+ * @param {string} [screenText]
  * @returns {string[]}
  */
-function inferTheaterFromPosterUrl(posterUrl) {
+function inferTheaterFromPosterUrl(posterUrl, screenText = '') {
   if (!posterUrl) return [];
   const lower = String(posterUrl).toLowerCase();
   if (lower.includes('ponamutha')) return ['PonAmutha'];
   if (lower.includes('amuthatheatres')) return ['Amutha'];
   if (lower.includes('ajanthacinema')) return ['Ajantha'];
   if (lower.includes('elloracinema')) return ['Ellora'];
-  if (lower.includes('thinnappatheatre')) return ['Thinnappa'];
+  if (lower.includes('thinnappatheatre')) {
+    const hint = String(screenText || '');
+    const results = [];
+    if (BARE_THINNAPPA_SCREEN_1_HINT.test(hint)) results.push('Thinnappa 1');
+    if (/\bs2\.thinnappatheatre\b/i.test(lower) || BARE_THINNAPPA_SCREEN_2_HINT.test(hint)) {
+      if (!results.includes('Thinnappa 2')) results.push('Thinnappa 2');
+    }
+    return results.length > 0 ? results : ['Thinnappa 1'];
+  }
   if (lower.includes('kcineplex') || lower.includes('kalaiarangam')) return ['Kalaiarangam'];
   if (lower.includes('kavithalaya')) return ['Kavithalaya'];
   return [];
@@ -247,9 +302,7 @@ function normalizeScreenLinks(
       if (!raw || typeof raw !== 'object') continue;
       const rawScreen = String(raw.screen || '').trim();
       const rawTheater = String(raw.theater || '').trim();
-      const matchedFromScreen = extractTheaterNames(rawScreen);
-      const matchedFromTheater = extractTheaterNames(rawTheater);
-      const theater = matchedFromTheater[0] || rawTheater || matchedFromScreen[0] || '';
+      const theater = resolveCanonicalTheater(rawTheater, rawScreen);
       const bookingUrl = resolvePreferredBookingUrl(raw.bookingUrl, raw.link, fallbackUrl);
       upsertScreenLink(map, { theater, screen: rawScreen || theater, bookingUrl });
     }
@@ -266,10 +319,9 @@ function normalizeScreenLinks(
             upsertScreenLink(map, { theater, screen: segment, bookingUrl: fallbackUrl });
           }
         } else {
-          const fallbackMatched = (fallbackTheaters || [])
-            .map((t) => extractTheaterNames(t)[0] || String(t || '').trim())
-            .filter(Boolean);
-          const theater = fallbackMatched.length === 1 ? fallbackMatched[0] : '';
+          const rawFallbackList = (fallbackTheaters || []).map((t) => String(t || '').trim()).filter(Boolean);
+          const theater =
+            rawFallbackList.length === 1 ? resolveCanonicalTheater(rawFallbackList[0], segment) : '';
           if (theater) representedTheaters.add(theater);
           upsertScreenLink(map, { theater, screen: segment, bookingUrl: fallbackUrl });
         }
@@ -277,10 +329,17 @@ function normalizeScreenLinks(
     }
 
     for (const rawTheater of fallbackTheaters || []) {
-      const canonical = extractTheaterNames(rawTheater)[0] || String(rawTheater || '').trim();
+      const rawStr = String(rawTheater || '').trim();
+      if (
+        isBareThinnappaText(rawStr) &&
+        (representedTheaters.has('Thinnappa 1') || representedTheaters.has('Thinnappa 2'))
+      ) {
+        continue;
+      }
+      const canonical = resolveCanonicalTheater(rawStr);
       if (!canonical || representedTheaters.has(canonical)) continue;
       representedTheaters.add(canonical);
-      upsertScreenLink(map, { theater: canonical, screen: String(rawTheater || canonical).trim(), bookingUrl: fallbackUrl });
+      upsertScreenLink(map, { theater: canonical, screen: rawStr || canonical, bookingUrl: fallbackUrl });
     }
   }
 
@@ -324,7 +383,9 @@ module.exports = {
   BROWSER_HEADERS,
   isAvengersDoomsday,
   normalizeMovieKey,
+  isBareThinnappaText,
   extractTheaterNames,
+  resolveCanonicalTheater,
   inferTheaterFromPosterUrl,
   isGenericHomeUrl,
   normalizeBookingUrl,

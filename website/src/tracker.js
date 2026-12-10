@@ -6,6 +6,10 @@ const {
   RECENT_FLICKER_GRACE_MS,
   isAvengersDoomsday,
   normalizeMovieKey,
+  isBareThinnappaText,
+  extractTheaterNames,
+  resolveCanonicalTheater,
+  splitScreenSegments,
   resolvePreferredBookingUrl,
   normalizeScreenLinks,
 } = require('./config');
@@ -121,6 +125,77 @@ function resolveEffectiveComingSoon(movie, nowMs = Date.now(), prevComingSoon = 
   return false;
 }
 
+function resolveThinnappaScreensForItem(item, normalizedScreenLinks = []) {
+  const found = [];
+  const add = (name) => {
+    if ((name === 'Thinnappa 1' || name === 'Thinnappa 2') && !found.includes(name)) {
+      found.push(name);
+    }
+  };
+  for (const entry of normalizedScreenLinks) {
+    add(entry?.theater);
+  }
+  for (const rawScreen of item?.screens || []) {
+    for (const seg of splitScreenSegments(rawScreen)) {
+      for (const t of extractTheaterNames(seg)) add(t);
+    }
+  }
+  for (const show of item?.upcomingShowtimes || []) {
+    add(resolveCanonicalTheater(show?.theater, show?.screen));
+  }
+  return found.length > 0 ? found : ['Thinnappa 1'];
+}
+
+function normalizeTheaterArray(list, thinnappaFallbackScreens) {
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    if (isBareThinnappaText(trimmed)) {
+      for (const t of thinnappaFallbackScreens) {
+        if (!out.includes(t)) out.push(t);
+      }
+      continue;
+    }
+    const resolved = resolveCanonicalTheater(trimmed) || trimmed;
+    if (!out.includes(resolved)) out.push(resolved);
+  }
+  return out;
+}
+
+function normalizeUpcomingShowtimes(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((show) => {
+    if (!show || typeof show !== 'object') return show;
+    if (!isBareThinnappaText(show.theater) && show.theater) return show;
+    const resolved = resolveCanonicalTheater(show.theater, show.screen);
+    return resolved && resolved !== show.theater ? { ...show, theater: resolved } : show;
+  });
+}
+
+function normalizeTheaterPricesMap(theaterPrices, thinnappaFallbackScreens) {
+  if (!theaterPrices || typeof theaterPrices !== 'object') return null;
+  const out = {};
+  let legacyThinnappaRange = null;
+  for (const [key, range] of Object.entries(theaterPrices)) {
+    if (!range) continue;
+    const trimmed = String(key || '').trim();
+    if (!trimmed) continue;
+    if (isBareThinnappaText(trimmed)) {
+      legacyThinnappaRange = range;
+      continue;
+    }
+    const resolved = resolveCanonicalTheater(trimmed) || trimmed;
+    out[resolved] = range;
+  }
+  if (legacyThinnappaRange) {
+    for (const t of thinnappaFallbackScreens) {
+      if (!out[t]) out[t] = legacyThinnappaRange;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 /**
  * Computes live dynamic New Updates status on an opening entry against `nowMs`.
  * Coming Soon movies never appear in New Updates until they actually run in theatres.
@@ -144,18 +219,34 @@ function refreshOpeningFlags(opening, nowMs = Date.now()) {
     opening.screens,
     bookingUrl
   );
+  const upcomingShowtimes = normalizeUpcomingShowtimes(opening.upcomingShowtimes);
+  const thinnappaScreens = resolveThinnappaScreensForItem(
+    { ...opening, upcomingShowtimes },
+    screenLinks
+  );
+  const theaters = normalizeTheaterArray(opening.theaters, thinnappaScreens);
+  const notifiedTheaters = Array.isArray(opening.notifiedTheaters)
+    ? normalizeTheaterArray(opening.notifiedTheaters, thinnappaScreens)
+    : undefined;
+  const theaterPrices = normalizeTheaterPricesMap(opening.theaterPrices, thinnappaScreens);
   const hasOpenTickets =
     opening.hasOpenTickets !== undefined
       ? Boolean(opening.hasOpenTickets)
-      : !isComingSoon || (Array.isArray(opening.theaters) && opening.theaters.length > 0);
+      : !isComingSoon || theaters.length > 0;
   const doomsday = isAvengersDoomsday(opening.title);
   const themeUntilMs = opening.themeUntil ? Date.parse(opening.themeUntil) : NaN;
   const themeActive =
     !isComingSoon &&
     doomsday &&
     (Number.isFinite(themeUntilMs) ? themeUntilMs > nowMs : activeNew && hasOpenTickets);
+  const normalizedNewTheaters =
+    activeNew && Array.isArray(opening.newTheaters)
+      ? normalizeTheaterArray(opening.newTheaters, thinnappaScreens)
+      : [];
   return {
     ...opening,
+    theaters,
+    ...(notifiedTheaters !== undefined ? { notifiedTheaters } : {}),
     bookingUrl,
     link: bookingUrl,
     screenLinks,
@@ -168,13 +259,13 @@ function refreshOpeningFlags(opening, nowMs = Date.now()) {
     nextShowAt: opening.nextShowAt || null,
     showCount: Number(opening.showCount || 0),
     priceRange: opening.priceRange || null,
-    theaterPrices: opening.theaterPrices || null,
-    upcomingShowtimes: Array.isArray(opening.upcomingShowtimes) ? opening.upcomingShowtimes : [],
+    theaterPrices,
+    upcomingShowtimes,
     isDoomsday: doomsday,
     isNew: activeNew,
     themeUntil: doomsday && !isComingSoon ? opening.themeUntil || null : null,
     isDoomsdayThemeActive: themeActive,
-    newTheaters: activeNew && Array.isArray(opening.newTheaters) ? opening.newTheaters : [],
+    newTheaters: normalizedNewTheaters,
   };
 }
 
@@ -249,15 +340,22 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         movie.screens,
         bookingUrl
       );
+      const upcomingShowtimes = normalizeUpcomingShowtimes(movie.upcomingShowtimes);
+      const thinnappaScreens = resolveThinnappaScreensForItem(
+        { ...movie, upcomingShowtimes },
+        screenLinks
+      );
+      const normalizedTheaters = normalizeTheaterArray(movie.theaters || [], thinnappaScreens);
+      const theaterPrices = normalizeTheaterPricesMap(movie.theaterPrices, thinnappaScreens);
       const isComingSoon = resolveEffectiveComingSoon(movie, nowMs, undefined);
       const hasOpenTickets =
         movie.hasOpenTickets !== undefined
           ? Boolean(movie.hasOpenTickets)
-          : !isComingSoon || (Array.isArray(movie.theaters) && movie.theaters.length > 0);
+          : !isComingSoon || normalizedTheaters.length > 0;
       return {
         id: movie.id || normalizeMovieKey(movie.title),
         title: movie.title,
-        theaters: [...(movie.theaters || [])],
+        theaters: normalizedTheaters,
         screens: [...(movie.screens || [])],
         screenLinks,
         poster: movie.poster || '',
@@ -279,10 +377,10 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         nextShowAt: movie.nextShowAt || null,
         showCount: Number(movie.showCount || 0),
         priceRange: movie.priceRange || null,
-        theaterPrices: movie.theaterPrices || null,
-        upcomingShowtimes: Array.isArray(movie.upcomingShowtimes) ? movie.upcomingShowtimes : [],
+        theaterPrices,
+        upcomingShowtimes,
         isDoomsday: isAvengersDoomsday(movie.title),
-        notifiedTheaters: isComingSoon ? [] : [...(movie.theaters || [])],
+        notifiedTheaters: isComingSoon ? [] : [...normalizedTheaters],
       };
     });
 
@@ -314,7 +412,15 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
   const prevLiveMap = new Map();
   for (const prevMovie of prevState.lastWebsiteMovies || []) {
     const key = prevMovie.id || normalizeMovieKey(prevMovie.title);
-    prevLiveMap.set(key, new Set(prevMovie.theaters || []));
+    const prevBookingUrl = resolvePreferredBookingUrl(prevMovie.bookingUrl, prevMovie.link);
+    const prevLinks = normalizeScreenLinks(
+      prevMovie.screenLinks,
+      prevMovie.theaters,
+      prevMovie.screens,
+      prevBookingUrl
+    );
+    const prevFallback = resolveThinnappaScreensForItem(prevMovie, prevLinks);
+    prevLiveMap.set(key, new Set(normalizeTheaterArray(prevMovie.theaters || [], prevFallback)));
   }
 
   const newNotifications = [];
@@ -324,8 +430,24 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
     const key = movie.id || normalizeMovieKey(movie.title);
     const doomsday = isAvengersDoomsday(movie.title);
     const durationMs = getNewDurationMs(movie.title);
-    const currentTheaters = Array.isArray(movie.theaters) ? movie.theaters : [];
     const currentScreens = Array.isArray(movie.screens) ? movie.screens : [];
+    const currentBookingForNorm = resolvePreferredBookingUrl(movie.bookingUrl, movie.link);
+    const normalizedMovieLinks = normalizeScreenLinks(
+      movie.screenLinks,
+      movie.theaters,
+      currentScreens,
+      currentBookingForNorm
+    );
+    const normalizedUpcoming = normalizeUpcomingShowtimes(movie.upcomingShowtimes);
+    const movieThinnappaScreens = resolveThinnappaScreensForItem(
+      { ...movie, upcomingShowtimes: normalizedUpcoming },
+      normalizedMovieLinks
+    );
+    const currentTheaters = normalizeTheaterArray(movie.theaters || [], movieThinnappaScreens);
+    const normalizedMoviePrices = normalizeTheaterPricesMap(
+      movie.theaterPrices,
+      movieThinnappaScreens
+    );
     const existing = openingMap.get(key);
     const prevComingSoon = existing ? Boolean(existing.isComingSoon) : undefined;
     const isComingSoon = resolveEffectiveComingSoon(movie, nowMs, prevComingSoon);
@@ -335,13 +457,8 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         : !isComingSoon || currentTheaters.length > 0;
 
     if (!existing) {
-      const bookingUrl = resolvePreferredBookingUrl(movie.bookingUrl, movie.link);
-      const screenLinks = normalizeScreenLinks(
-        movie.screenLinks,
-        currentTheaters,
-        currentScreens,
-        bookingUrl
-      );
+      const bookingUrl = currentBookingForNorm;
+      const screenLinks = normalizedMovieLinks;
       const ticketsLiveForDoomsday = !isComingSoon && doomsday && hasOpenTickets;
       const entry = {
         id: key,
@@ -368,8 +485,8 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         nextShowAt: movie.nextShowAt || null,
         showCount: Number(movie.showCount || 0),
         priceRange: movie.priceRange || null,
-        theaterPrices: movie.theaterPrices || null,
-        upcomingShowtimes: Array.isArray(movie.upcomingShowtimes) ? movie.upcomingShowtimes : [],
+        theaterPrices: normalizedMoviePrices,
+        upcomingShowtimes: normalizedUpcoming,
         isDoomsday: doomsday,
         notifiedTheaters: isComingSoon ? [] : [...currentTheaters],
       };
@@ -440,10 +557,8 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
     existing.nextShowAt = movie.nextShowAt || null;
     existing.showCount = Number(movie.showCount || 0);
     existing.priceRange = movie.priceRange || null;
-    existing.theaterPrices = movie.theaterPrices || null;
-    existing.upcomingShowtimes = Array.isArray(movie.upcomingShowtimes)
-      ? movie.upcomingShowtimes
-      : [];
+    existing.theaterPrices = normalizedMoviePrices;
+    existing.upcomingShowtimes = normalizedUpcoming;
 
     if (isComingSoon) {
       // Coming Soon stays strictly in Coming Soon until it starts running in theatres.

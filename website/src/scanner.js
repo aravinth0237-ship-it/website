@@ -292,7 +292,8 @@ function extractShowtimeScreenInfo(showtime) {
   if (theaters.length === 0 && cinemaName) {
     const fromCinema = extractTheaterNames(cinemaName);
     if (fromCinema.length === 1) {
-      theaters = fromCinema;
+      const combined = extractTheaterNames(`${cinemaName} ${rawScreen}`);
+      theaters = combined.length > 0 ? combined : fromCinema;
     }
   }
 
@@ -1036,7 +1037,7 @@ async function scanWebsite(options = {}) {
         }
 
         if (theaters.length === 0 && item.poster) {
-          theaters = inferTheaterFromPosterUrl(item.poster);
+          theaters = inferTheaterFromPosterUrl(item.poster, item.screenText);
         }
 
         const bookingUrl = item.bookingUrl || WEBSITE_URL;
