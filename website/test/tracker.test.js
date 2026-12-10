@@ -2500,7 +2500,7 @@ test('Frontend keeps Coming Soon separate from Movies & New Updates tabs and ign
   assert.match(shownNotifications[0].options.body, /Thinnappa/);
 });
 
-test('Streamlined dashboard highlights rate and theater names, omits clutter controls, and auto-removes detected time after 24h', async () => {
+test('Streamlined dashboard highlights rate and theater names, omits clutter controls, and shows detected time across all movie cards', async () => {
   const futureShow1 = new Date(Date.now() + 45 * 60 * 1000).toISOString();
   const futureShow2 = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
 
@@ -2748,10 +2748,11 @@ test('Streamlined dashboard highlights rate and theater names, omits clutter con
     .map((el) => el.textContent);
   assert.deepEqual(card1FooterTheaters, ['Kalaiarangam', 'Thinnappa']);
 
-  // Detected time shows while active (<24h) and is automatically removed after 24h window expires
+  // Detected time shows on all movie cards with detectedAt, including after the 24h window expires
   assert.equal(cards[0].querySelectorAllByClass('detected-time').length, 1);
   assert.match(cards[0].querySelectorAllByClass('detected-time')[0].textContent, /^Detected:/);
-  assert.equal(cards[1].querySelectorAllByClass('detected-time').length, 0);
+  assert.equal(cards[1].querySelectorAllByClass('detected-time').length, 1);
+  assert.match(cards[1].querySelectorAllByClass('detected-time')[0].textContent, /^Detected:/);
 
   // Interactive theater filter narrows cards to Ellora only
   const theaterBtns = ids.get('theater-filter-bar').querySelectorAllByClass('theater-filter-btn');
@@ -3437,6 +3438,7 @@ test('Frontend shows per-theater rate on theater filter, per-screen rates on mul
             releaseDate: '2026-12-11',
             genre: 'Horror, Comedy',
             certificate: 'UA',
+            detectedAt: '2026-12-09T12:05:53.470Z',
             isLive: true,
             isNew: false,
             isComingSoon: true,
@@ -3483,14 +3485,17 @@ test('Frontend shows per-theater rate on theater filter, per-screen rates on mul
     .find((b) => b.dataset.theater === 'PonAmutha')
     .click();
 
-  // Coming Soon tab shows America Aavi with Release: Dec 11, 2026 even though advance theater booking is present
+  // Coming Soon tab shows America Aavi with Release: Dec 11, 2026 only (no genre/certificate) and shows Detected date
   tabButtons[2].click();
   const soonCards = ids.get('cards-grid').querySelectorAllByClass('movie-card');
   assert.equal(soonCards.length, 1);
-  assert.match(
+  assert.equal(
     soonCards[0].querySelectorAllByClass('screen-detail')[0].textContent,
-    /Release: Dec 11, 2026/
+    'Release: Dec 11, 2026'
   );
+  assert.doesNotMatch(soonCards[0].querySelectorAllByClass('screen-detail')[0].textContent, /Horror|Comedy|UA/);
+  assert.equal(soonCards[0].querySelectorAllByClass('detected-time').length, 1);
+  assert.match(soonCards[0].querySelectorAllByClass('detected-time')[0].textContent, /^Detected:/);
 });
 
 test('Notification clicks (Service Worker & local) open our website on the matching tab and never open karurcinemas.com directly', async () => {

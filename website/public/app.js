@@ -3,7 +3,6 @@
   const CACHE_KEY = 'kc_tracker_state_v5';
   const DOOMSDAY_THEME_KEY = 'kc_doomsday_theme_until_v1';
   const PINNED_THEATERS_KEY = 'kc_pinned_theaters_v1';
-  const DAY_MS = 24 * 60 * 60 * 1000;
   const LONG_PRESS_MS = 450;
   const LONG_PRESS_FEEDBACK_MS = 70;
   const LONG_PRESS_MOVE_THRESHOLD_PX = 8;
@@ -85,15 +84,9 @@
   }
 
   function isDetectedTimeActive(item) {
-    if (!isItemNewActive(item)) return false;
-    const doomsday = Boolean(item.isDoomsday || isDoomsdayTitle(item.title));
-    if (item.detectedAt && (!item.newUntil || doomsday)) {
-      const detectedMs = Date.parse(item.detectedAt);
-      if (Number.isFinite(detectedMs)) {
-        return Date.now() - detectedMs < DAY_MS;
-      }
-    }
-    return true;
+    if (!item || !item.detectedAt) return false;
+    const detectedMs = Date.parse(item.detectedAt);
+    return Number.isFinite(detectedMs);
   }
 
   function formatTimestamp(iso) {
@@ -480,18 +473,11 @@
 
     body.appendChild(badges);
 
-    if (isComingSoon) {
-      const metaParts = [
-        releaseLabel ? `Release: ${releaseLabel}` : '',
-        item.genre || '',
-        item.certificate || '',
-      ].filter(Boolean);
-      if (metaParts.length > 0) {
-        const soonDetailEl = document.createElement('p');
-        soonDetailEl.className = 'screen-detail';
-        soonDetailEl.textContent = metaParts.join(' • ');
-        body.appendChild(soonDetailEl);
-      }
+    if (isComingSoon && releaseLabel) {
+      const soonDetailEl = document.createElement('p');
+      soonDetailEl.className = 'screen-detail';
+      soonDetailEl.textContent = `Release: ${releaseLabel}`;
+      body.appendChild(soonDetailEl);
     }
 
     if (isDetectedTimeActive(item)) {
