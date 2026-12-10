@@ -5,7 +5,7 @@ const MAX_CACHE_ENTRIES = 100;
 
 const VISION_PROMPT =
   'Read this movie poster carefully. Extract the movie title and any Karur theater names visible ' +
-  '(Ajantha, Ellora, Thinnappa 1, Thinnappa 2, Amutha, PonAmutha, Kalaiarangam, Kavithalaya). ' +
+  '(Ajantha, Amutha, Ellora, Kalaiarangam, Kavithalaya, PonAmutha, Thinnappa 1, Thinnappa 2). ' +
   'Reply ONLY with strict JSON: {"title":"Movie Title","theaters":["Theater1"]}.';
 
 function setCache(key, value) {

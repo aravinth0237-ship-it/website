@@ -272,11 +272,18 @@ html.theme-doomsday .topbar {
   align-items: center;
   gap: 8px;
   margin-top: 14px;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   touch-action: pan-x;
   -webkit-overflow-scrolling: touch;
+}
+
+.theater-filter-bar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .theater-filter-btn {

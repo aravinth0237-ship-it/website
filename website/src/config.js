@@ -6,13 +6,13 @@ const WEBSITE_URL = 'https://karurcinemas.com';
 // and Thinnappa is split into Thinnappa 1 and Thinnappa 2.
 const THEATERS = [
   'Ajantha',
-  'Ellora',
-  'Thinnappa 1',
-  'Thinnappa 2',
   'Amutha',
-  'PonAmutha',
+  'Ellora',
   'Kalaiarangam',
   'Kavithalaya',
+  'PonAmutha',
+  'Thinnappa 1',
+  'Thinnappa 2',
 ];
 
 const NORMAL_NEW_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours in New Updates

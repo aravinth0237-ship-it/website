@@ -2783,6 +2783,8 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
   const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
   const cssCode = fs.readFileSync(path.join(publicDir, 'styles.css'), 'utf8');
 
+  assert.match(cssCode, /\.theater-filter-bar\s*\{[^}]*scrollbar-width:\s*none;/);
+  assert.match(cssCode, /\.theater-filter-bar::-webkit-scrollbar\s*\{[^}]*display:\s*none;/);
   assert.match(cssCode, /\.theater-filter-btn\.is-pinned\s*\{/);
   assert.match(cssCode, /\.theater-filter-btn\.is-pressing\s*\{/);
   assert.match(cssCode, /\.tf-pin-icon\s*\{/);
@@ -3035,13 +3037,13 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
   assert.deepEqual(getTheaterOrder(session1.ids), [
     'all',
     'Ajantha',
-    'Ellora',
-    'Thinnappa 1',
-    'Thinnappa 2',
     'Amutha',
-    'PonAmutha',
+    'Ellora',
     'Kalaiarangam',
     'Kavithalaya',
+    'PonAmutha',
+    'Thinnappa 1',
+    'Thinnappa 2',
   ]);
 
   // 1. Horizontal swipe movement (>8px) cancels long press so swiping never accidentally pins
@@ -3052,7 +3054,7 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
   kavSwipeBtn.dispatch('pointermove', { pointerType: 'touch', clientX: 180, clientY: 51 });
   await new Promise((resolve) => setTimeout(resolve, 480));
   assert.equal(findChip(session1.ids, 'Kavithalaya').dataset.pinned, 'false');
-  assert.equal(getTheaterOrder(session1.ids)[8], 'Kavithalaya');
+  assert.equal(getTheaterOrder(session1.ids)[5], 'Kavithalaya');
 
   // 2. Scroll event on bar also cancels active long press
   const elloraScrollBtn = findChip(session1.ids, 'Ellora');
@@ -3089,12 +3091,12 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
     'all',
     'Kavithalaya',
     'Ajantha',
+    'Amutha',
     'Ellora',
+    'Kalaiarangam',
+    'PonAmutha',
     'Thinnappa 1',
     'Thinnappa 2',
-    'Amutha',
-    'PonAmutha',
-    'Kalaiarangam',
   ]);
   const pinnedKav = findChip(session1.ids, 'Kavithalaya');
   assert.equal(pinnedKav.dataset.pinned, 'true');
@@ -3119,11 +3121,11 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
     'Kavithalaya',
     'Ellora',
     'Ajantha',
+    'Amutha',
+    'Kalaiarangam',
+    'PonAmutha',
     'Thinnappa 1',
     'Thinnappa 2',
-    'Amutha',
-    'PonAmutha',
-    'Kalaiarangam',
   ]);
 
   // 7. Subsequent normal tap after long-press finishes filters movies normally
@@ -3143,16 +3145,16 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
     'Kavithalaya',
     'Ellora',
     'Ajantha',
+    'Amutha',
+    'Kalaiarangam',
+    'PonAmutha',
     'Thinnappa 1',
     'Thinnappa 2',
-    'Amutha',
-    'PonAmutha',
-    'Kalaiarangam',
   ]);
   assert.equal(findChip(session2.ids, 'Kavithalaya').dataset.pinned, 'true');
   assert.equal(findChip(session2.ids, 'Ellora').dataset.pinned, 'true');
 
-  // 9. Long pressing pinned Kavithalaya unpins it and restores default slot
+  // 9. Long pressing pinned Kavithalaya unpins it and restores alphabetical default slot
   const pinnedKav2 = findChip(session2.ids, 'Kavithalaya');
   pinnedKav2.dispatch('pointerdown', { pointerType: 'touch', clientX: 90, clientY: 50 });
   await new Promise((resolve) => setTimeout(resolve, 480));
@@ -3161,12 +3163,12 @@ test('Long pressing a theater chip pins/unpins it to the front, cancels on swipe
     'all',
     'Ellora',
     'Ajantha',
-    'Thinnappa 1',
-    'Thinnappa 2',
     'Amutha',
-    'PonAmutha',
     'Kalaiarangam',
     'Kavithalaya',
+    'PonAmutha',
+    'Thinnappa 1',
+    'Thinnappa 2',
   ]);
   assert.equal(findChip(session2.ids, 'Kavithalaya').dataset.pinned, 'false');
   assert.match(session2.ids.get('toast-bar').textContent, /Unpinned Kavithalaya/);
@@ -4311,7 +4313,17 @@ test('Thinnappa 1 and Thinnappa 2 migrate legacy state without false notificatio
   const chips = ids.get('theater-filter-bar').querySelectorAllByClass('theater-filter-btn');
   const chipTheaters = chips.map((b) => b.dataset.theater);
   assert.equal(chipTheaters.includes('Thinnappa'), false);
-  assert.deepEqual(chipTheaters.slice(0, 3), ['all', 'Thinnappa 1', 'Thinnappa 2']);
+  assert.deepEqual(chipTheaters, [
+    'all',
+    'Thinnappa 1',
+    'Thinnappa 2',
+    'Ajantha',
+    'Amutha',
+    'Ellora',
+    'Kalaiarangam',
+    'Kavithalaya',
+    'PonAmutha',
+  ]);
 
   const t1Chip = chips.find((b) => b.dataset.theater === 'Thinnappa 1');
   const t2Chip = chips.find((b) => b.dataset.theater === 'Thinnappa 2');

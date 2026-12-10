@@ -8,13 +8,13 @@
   const LONG_PRESS_MOVE_THRESHOLD_PX = 8;
   const KARUR_THEATERS = [
     'Ajantha',
-    'Ellora',
-    'Thinnappa 1',
-    'Thinnappa 2',
     'Amutha',
-    'PonAmutha',
+    'Ellora',
     'Kalaiarangam',
     'Kavithalaya',
+    'PonAmutha',
+    'Thinnappa 1',
+    'Thinnappa 2',
   ];
   const THINNAPPA_1_REGEX = /\bthinnappa(?:[\s_-]*(?:screen|audi|scr))?[\s_-]*(?:s)?1\b/i;
   const THINNAPPA_2_REGEX =
