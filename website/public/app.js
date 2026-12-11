@@ -43,7 +43,13 @@
   let toastTimer = null;
   let localReleasePushTimers = [];
   let eventsSource = null;
+  let sseReconnectTimer = null;
+  let lastSseActivityAt = 0;
+  let lastNetworkRecoveryAt = 0;
   let hasLocalPushSubscription = false;
+  let hasBaselineSynced = false;
+  let localBatchSeq = 0;
+  const knownNewTheatersByMovie = new Map();
   const notifiedReleaseKeys = new Set();
 
   const dom = {
@@ -66,7 +72,11 @@
 
   function isDoomsdayTitle(title) {
     const val = String(title || '');
-    return /\bavengers\b/i.test(val) && /\bdoomsday\b/i.test(val);
+    return (
+      (/\bavengers\b/i.test(val) && /\bdooms\s*day\b/i.test(val)) ||
+      /avengers[\s:_-]*dooms[\s_-]*day/i.test(val) ||
+      /\bdoomsday\b/i.test(val)
+    );
   }
 
   function isItemActive(item) {
@@ -205,12 +215,24 @@
 
     if (activeDoomsday) {
       document.documentElement.classList.add('theme-doomsday');
+      document.body?.classList?.add('theme-doomsday');
       dom.doomsdayBanner?.classList.remove('hidden');
       if (dom.metaThemeColor) dom.metaThemeColor.setAttribute('content', '#1d761c');
+      try {
+        document.title = '🚨 DOOMSDAY LIVE — Karur Cinemas Ticket Tracker';
+      } catch {
+        // ignore read-only document stubs
+      }
     } else {
       document.documentElement.classList.remove('theme-doomsday');
+      document.body?.classList?.remove('theme-doomsday');
       dom.doomsdayBanner?.classList.add('hidden');
       if (dom.metaThemeColor) dom.metaThemeColor.setAttribute('content', '#e50914');
+      try {
+        document.title = 'Karur Cinemas Ticket Tracker';
+      } catch {
+        // ignore read-only document stubs
+      }
     }
   }
 
@@ -981,9 +1003,69 @@
     }
   }
 
+  function syncKnownOpeningsSnapshot(openings, detectMissed) {
+    const missedReleases = [];
+    const nextSnapshot = new Map();
+
+    for (const item of openings || []) {
+      if (!item || item.isComingSoon) continue;
+      const key = item.id || String(item.title || '').toLowerCase();
+      if (!key) continue;
+      const theaters = getItemCanonicalTheaters(item, 'theaters');
+      const theaterSet = new Set(theaters);
+      nextSnapshot.set(key, theaterSet);
+
+      if (detectMissed && hasBaselineSynced && isItemNewActive(item)) {
+        const prevSet = knownNewTheatersByMovie.get(key);
+        const addedTheaters = prevSet
+          ? theaters.filter((t) => !prevSet.has(t))
+          : theaters;
+        if (!prevSet || addedTheaters.length > 0) {
+          const itemNewTheaters = getItemCanonicalTheaters(item, 'newTheaters');
+          const reportTheaters =
+            addedTheaters.length > 0
+              ? addedTheaters
+              : itemNewTheaters.length > 0
+                ? itemNewTheaters
+                : theaters;
+          missedReleases.push({
+            id: item.id || key,
+            title: item.title || 'Karur Cinemas Release',
+            addedTheaters: reportTheaters,
+            isDoomsday: Boolean(item.isDoomsday || isDoomsdayTitle(item.title)),
+            isComingSoon: false,
+            eventType: 'tickets-open',
+            releaseDate: item.releaseDate || null,
+            bookingUrl: getBookingUrl(item),
+            detectedAt: item.detectedAt || '',
+          });
+        }
+      }
+    }
+
+    knownNewTheatersByMovie.clear();
+    for (const [k, set] of nextSnapshot.entries()) {
+      knownNewTheatersByMovie.set(k, set);
+    }
+    hasBaselineSynced = true;
+    return missedReleases;
+  }
+
   function render(data, options = {}) {
     const rawOpenings = Array.isArray(data?.openings) ? data.openings : [];
     const openings = rawOpenings.filter(isItemActive);
+
+    if (options.fromNetwork) {
+      const missedReleases = syncKnownOpeningsSnapshot(
+        openings,
+        Boolean(options.detectMissedReleases)
+      );
+      if (missedReleases.length > 0) {
+        handleNewReleasesDetected(missedReleases, {
+          triggerLocalNotification: !hasLocalPushSubscription,
+        });
+      }
+    }
 
     currentData = {
       lastChecked: data?.lastChecked || null,
@@ -1057,7 +1139,7 @@
     return outputArray;
   }
 
-  async function fetchStatus() {
+  async function fetchStatus(options = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
@@ -1073,7 +1155,10 @@
         } catch {
           // ignore storage quota limits
         }
-        render(data, { fromNetwork: true });
+        render(data, {
+          fromNetwork: true,
+          detectMissedReleases: Boolean(options.detectMissedReleases),
+        });
         return data;
       }
     } catch {
@@ -1193,22 +1278,21 @@
     const targetTab = soonMode ? 'soon' : 'new';
     const targetUrl = `/?tab=${targetTab}`;
     const notifData = { url: targetUrl, tab: targetTab, movieId: release.id || '' };
-    const batchId = Date.now();
+    localBatchSeq = (localBatchSeq + 1) % 1000000;
+    const batchId = `${Date.now()}-${localBatchSeq}`;
 
     if (release.isDoomsday) {
       for (let i = 1; i <= 5; i += 1) {
-        const timerId = setTimeout(() => {
-          showBrowserNotification(`🚨 URGENT (${i}/5): ${title} — Bookings LIVE!`, {
-            body: `${title} open at ${theaterText} in Karur! Tap to view in New Updates.`,
-            icon: '/icons/icon-192.png',
-            badge: '/icons/icon-192.png',
-            tag: `doomsday-release-${batchId}-${i}`,
-            renotify: true,
-            requireInteraction: true,
-            data: notifData,
-          });
-        }, (i - 1) * 2000);
-        localReleasePushTimers.push(timerId);
+        showBrowserNotification(`🚨 URGENT (${i}/5): ${title} — Bookings LIVE!`, {
+          body: `${title} open at ${theaterText} in Karur! Tap to view in New Updates.`,
+          icon: '/icons/icon-192.png',
+          badge: '/icons/icon-192.png',
+          tag: `doomsday-release-${batchId}-${i}`,
+          renotify: true,
+          requireInteraction: true,
+          vibrate: [250, 100, 250, 100, 350],
+          data: notifData,
+        });
       }
       return;
     }
@@ -1280,12 +1364,46 @@
     }
   }
 
+  function scheduleSseReconnect(delayMs = 2000) {
+    if (sseReconnectTimer) return;
+    sseReconnectTimer = setTimeout(() => {
+      sseReconnectTimer = null;
+      connectEventsStream();
+    }, delayMs);
+  }
+
+  function reconnectEventsStreamNow() {
+    if (typeof EventSource === 'undefined') return;
+    if (eventsSource) {
+      try {
+        eventsSource.close();
+      } catch {
+        // ignore
+      }
+      eventsSource = null;
+    }
+    if (sseReconnectTimer) {
+      clearTimeout(sseReconnectTimer);
+      sseReconnectTimer = null;
+    }
+    connectEventsStream();
+  }
+
   function connectEventsStream() {
     if (typeof EventSource === 'undefined' || eventsSource) return;
     try {
       eventsSource = new EventSource('/api/events');
-      eventsSource.onopen = () => updateSseStatus(true);
+      lastSseActivityAt = Date.now();
+      eventsSource.onopen = () => {
+        lastSseActivityAt = Date.now();
+        updateSseStatus(true);
+      };
+      eventsSource.addEventListener('ping', () => {
+        lastSseActivityAt = Date.now();
+        updateSseStatus(true);
+      });
       eventsSource.addEventListener('scan-update', (event) => {
+        lastSseActivityAt = Date.now();
         updateSseStatus(true);
         try {
           const payload = JSON.parse(event.data);
@@ -1303,7 +1421,7 @@
           } catch {
             // ignore storage quota limits
           }
-          render(payload, { fromNetwork: true });
+          render(payload, { fromNetwork: true, detectMissedReleases: false });
           if (Number(payload.newAdded || 0) > 0 && Array.isArray(payload.newReleases)) {
             handleNewReleasesDetected(payload.newReleases, {
               triggerLocalNotification: !hasLocalPushSubscription,
@@ -1314,6 +1432,7 @@
         }
       });
       eventsSource.addEventListener('local-notification-fallback', (event) => {
+        lastSseActivityAt = Date.now();
         try {
           const payload = JSON.parse(event.data);
           if (payload && Array.isArray(payload.newReleases)) {
@@ -1328,12 +1447,13 @@
         if (eventsSource && eventsSource.readyState === 2) {
           eventsSource.close();
           eventsSource = null;
-          setTimeout(connectEventsStream, 3000);
+          scheduleSseReconnect(2000);
         }
       };
     } catch {
       updateSseStatus(false);
       eventsSource = null;
+      scheduleSseReconnect(3000);
     }
   }
 
@@ -1361,9 +1481,9 @@
         } catch {
           // ignore storage quota limits
         }
-        render(result, { fromNetwork: true });
+        render(result, { fromNetwork: true, detectMissedReleases: false });
       } else {
-        await fetchStatus();
+        await fetchStatus({ detectMissedReleases: false });
       }
       if (result && result.ok) {
         const added = Number(result.newAdded || 0);
@@ -1517,6 +1637,34 @@
           selectedTheater = 'all';
           setActiveTab(targetTab);
           window.focus?.();
+        } else if (msg && msg.type === 'PUSH_RECEIVED') {
+          fetchStatus({ detectMissedReleases: false });
+        }
+      });
+    }
+
+    const handleNetworkRecovery = () => {
+      const now = Date.now();
+      if (now - lastNetworkRecoveryAt < 1500) return;
+      lastNetworkRecoveryAt = now;
+      fetchStatus({ detectMissedReleases: true });
+      const sseStale = !eventsSource || eventsSource.readyState === 2 || (lastSseActivityAt > 0 && now - lastSseActivityAt > 45000);
+      if (sseStale) {
+        reconnectEventsStreamNow();
+      }
+      if ('Notification' in window && Notification.permission === 'granted' && !hasLocalPushSubscription) {
+        syncPushSubscription().catch(() => {});
+      }
+    };
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('online', handleNetworkRecovery);
+      window.addEventListener('focus', handleNetworkRecovery);
+    }
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          handleNetworkRecovery();
         }
       });
     }
@@ -1563,7 +1711,18 @@
 
     setInterval(() => {
       updateDoomsdayTheme(currentData.openings, currentData.doomsdayThemeUntil);
-      fetchStatus();
+      fetchStatus({ detectMissedReleases: true });
+      if (
+        typeof EventSource !== 'undefined' &&
+        (!eventsSource ||
+          eventsSource.readyState === 2 ||
+          (lastSseActivityAt > 0 && Date.now() - lastSseActivityAt > 50000))
+      ) {
+        reconnectEventsStreamNow();
+      }
+      if ('Notification' in window && Notification.permission === 'granted' && !hasLocalPushSubscription) {
+        syncPushSubscription().catch(() => {});
+      }
     }, 30000);
   }
 

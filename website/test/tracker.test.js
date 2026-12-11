@@ -4362,3 +4362,529 @@ test('Thinnappa 1 and Thinnappa 2 migrate legacy state without false notificatio
     ['Train']
   );
 });
+
+test('Avengers: Doomsday activates immediately on advance theater booking, matches title variants, and probes showtimes even when next_show_at is null', async () => {
+  assert.equal(isAvengersDoomsday('Avengers: Doomsday'), true);
+  assert.equal(isAvengersDoomsday('AvengersDoomsday'), true);
+  assert.equal(isAvengersDoomsday('Avengers: Dooms Day (Tamil)'), true);
+  assert.equal(isAvengersDoomsday('Doomsday 3D'), true);
+  assert.equal(isAvengersDoomsday('Coolie'), false);
+  assert.equal(isAvengersDoomsday('Day of Reckoning'), false);
+
+  const t0 = Date.parse('2026-12-11T08:00:00.000Z');
+  const baseline = applyScanResults(
+    { lastChecked: null, openings: [], lastWebsiteMovies: [] },
+    {
+      ok: true,
+      movies: [
+        {
+          id: 'nova',
+          title: 'Nova',
+          theaters: ['Amutha'],
+          screens: ['Amutha 4K'],
+          bookingUrl: 'https://karurcinemas.com/movies/nova',
+          isComingSoon: false,
+          hasOpenTickets: true,
+        },
+      ],
+    },
+    t0
+  );
+
+  // 1. Doomsday listed in Coming Soon WITHOUT open tickets/theaters -> stays in Coming Soon, zero alerts, no Doom UI
+  const doomTeaser = {
+    id: 'avengers-doomsday',
+    title: 'Avengers: Doomsday',
+    theaters: [],
+    screens: [],
+    bookingUrl: 'https://karurcinemas.com/movies/avengers-doomsday',
+    isComingSoon: true,
+    hasOpenTickets: false,
+    releaseDate: '2026-12-18',
+  };
+  const stepTeaser = applyScanResults(
+    baseline.state,
+    { ok: true, movies: [baseline.state.lastWebsiteMovies[0], doomTeaser] },
+    t0 + 60000
+  );
+  assert.equal(stepTeaser.newNotifications.length, 0);
+  const doomSoon = stepTeaser.state.openings.find((o) => o.id === 'avengers-doomsday');
+  assert.equal(doomSoon.isComingSoon, true);
+  assert.equal(doomSoon.isDoomsdayThemeActive, false);
+
+  // 2. Doomsday opens advance tickets at Thinnappa 1 on Dec 11 for Dec 18 release -> immediately goes LIVE, 150h Doom theme, 5x trigger!
+  const doomAdvanceOpen = {
+    ...doomTeaser,
+    theaters: ['Thinnappa 1'],
+    screens: ['Thinnappa Screen-1 4K Dolby Atmos'],
+    nextShowAt: '2026-12-18T10:00:00+05:30',
+    upcomingShowtimes: [
+      {
+        id: 5001,
+        theater: 'Thinnappa 1',
+        screen: 'Thinnappa Screen-1 4K Dolby Atmos',
+        startTime: '2026-12-18T10:00:00+05:30',
+        isPast: false,
+        onlineClosed: false,
+      },
+    ],
+    isComingSoon: true,
+    hasOpenTickets: true,
+  };
+  const tOpen = t0 + 120000;
+  const stepAdvanceLive = applyScanResults(
+    stepTeaser.state,
+    { ok: true, movies: [baseline.state.lastWebsiteMovies[0], doomAdvanceOpen] },
+    tOpen
+  );
+  assert.equal(stepAdvanceLive.newNotifications.length, 1);
+  assert.equal(stepAdvanceLive.newNotifications[0].isDoomsday, true);
+  assert.deepEqual(stepAdvanceLive.newNotifications[0].addedTheaters, ['Thinnappa 1']);
+  const doomLive = stepAdvanceLive.state.openings.find((o) => o.id === 'avengers-doomsday');
+  assert.equal(doomLive.isComingSoon, false);
+  assert.equal(doomLive.isNew, true);
+  assert.equal(doomLive.isDoomsdayThemeActive, true);
+  assert.equal(Date.parse(doomLive.themeUntil) - tOpen, DOOMSDAY_THEME_DURATION_MS);
+
+  // 3. Another Karur theater (Kalaiarangam) opens later -> fires another Doomsday notification batch for Kalaiarangam
+  const doomSecondTheater = {
+    ...doomAdvanceOpen,
+    theaters: ['Thinnappa 1', 'Kalaiarangam'],
+    screens: ['Thinnappa Screen-1 4K Dolby Atmos', 'Kalaiarangam 4K Dolby Atmos'],
+  };
+  const stepSecondTheater = applyScanResults(
+    stepAdvanceLive.state,
+    { ok: true, movies: [baseline.state.lastWebsiteMovies[0], doomSecondTheater] },
+    tOpen + 300000
+  );
+  assert.equal(stepSecondTheater.newNotifications.length, 1);
+  assert.equal(stepSecondTheater.newNotifications[0].isDoomsday, true);
+  assert.deepEqual(stepSecondTheater.newNotifications[0].addedTheaters, ['Kalaiarangam']);
+
+  // 4. Scanner checks /movies/avengers-doomsday/showtimes even if next_show_at is null in upcoming summary
+  const NUXT_HTML = `<!DOCTYPE html><html><head><script>window.__NUXT__={config:{public:{apiBase:"https://api.karur.test/api/v1",imageBase:"https://img.karur.test"}}}</script></head><body><div id="__nuxt"></div></body></html>`;
+  const requestedUrls = [];
+  const scanRes = await scanWebsite({
+    fetchImpl: async (url) => {
+      requestedUrls.push(url);
+      if (url === WEBSITE_URL) return { ok: true, status: 200, text: async () => NUXT_HTML };
+      if (url === 'https://api.karur.test/api/v1/movies') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            now_showing: [],
+            upcoming: [
+              {
+                id: 999,
+                title: 'Avengers: Doomsday',
+                slug: 'avengers-doomsday',
+                is_active: true,
+                online_enabled: true,
+                show_on_website: true,
+                next_show_at: null,
+              },
+            ],
+          }),
+        };
+      }
+      if (url === 'https://api.karur.test/api/v1/movies/avengers-doomsday/showtimes') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              id: 777,
+              start_time: '2026-12-18T10:00:00+05:30',
+              screen_name: 'Kalaiarangam 4K',
+              cinema: { name: 'Kalaiarangam' },
+              pricing: { Box: 250 },
+              online_status: 'open',
+              is_active: true,
+              is_past: false,
+              online_closed: false,
+            },
+          ],
+        };
+      }
+      return { ok: false, status: 404 };
+    },
+  });
+  assert.equal(scanRes.ok, true);
+  assert.ok(requestedUrls.includes('https://api.karur.test/api/v1/movies/avengers-doomsday/showtimes'));
+  assert.deepEqual(scanRes.movies[0].theaters, ['Kalaiarangam']);
+  assert.equal(scanRes.movies[0].hasOpenTickets, true);
+});
+
+test('Push notifications use high urgency, retry transient network failures, send 5 Doomsday alerts at once, and scanner/server recover from transient errors', async () => {
+  // 1. Default Doomsday push sends all 5 concurrently (at once) with urgency: 'high' and retries transient ECONNRESET
+  const calls = [];
+  const flakedOnceForTag = new Set();
+  const mockSender = async (sub, bodyStr, pushOpts) => {
+    const payload = JSON.parse(bodyStr);
+    if (!flakedOnceForTag.has(payload.tag)) {
+      flakedOnceForTag.add(payload.tag);
+      const err = new Error('ECONNRESET');
+      err.code = 'ECONNRESET';
+      throw err;
+    }
+    calls.push({ sub: sub.endpoint, payload, pushOpts });
+  };
+
+  const tStart = Date.now();
+  const doomPush = await notifyNewOpening(
+    {
+      movie: { id: 'avengers-doomsday', title: 'Avengers: Doomsday', theaters: ['Thinnappa 1'] },
+      addedTheaters: ['Thinnappa 1'],
+      isDoomsday: true,
+    },
+    {
+      subscriptions: [{ endpoint: 'https://push.example/u1', keys: { p256dh: 'a', auth: 'b' } }],
+      sendNotification: mockSender,
+      retryDelayMs: 5,
+    }
+  );
+  const elapsedMs = Date.now() - tStart;
+  assert.equal(doomPush.count, 5);
+  assert.equal(calls.length, 5);
+  assert.ok(elapsedMs < 1000, `Expected concurrent 5x burst, took ${elapsedMs}ms`);
+  for (const c of calls) {
+    assert.equal(c.pushOpts.urgency, 'high');
+    assert.equal(c.pushOpts.TTL, 86400);
+    assert.equal(c.pushOpts.timeout, 10000);
+  }
+
+  // 2. Scanner retries outer page ECONNRESET / 503 and recovers immediately
+  let outerAttempts = 0;
+  const recoveredScan = await scanWebsite({
+    retryDelayMs: 5,
+    fetchImpl: async () => {
+      outerAttempts += 1;
+      if (outerAttempts === 1) {
+        throw new Error('socket hang up');
+      }
+      if (outerAttempts === 2) {
+        return { ok: false, status: 503 };
+      }
+      return { ok: true, status: 200, text: async () => SAMPLE_KARUR_HTML };
+    },
+  });
+  assert.equal(outerAttempts, 3);
+  assert.equal(recoveredScan.ok, true);
+  assert.equal(recoveredScan.movies.length, 4);
+
+  // 3. Server failed-push retry queue & SSE Last-Event-ID replay
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-retry-queue-'));
+  const stateFile = path.join(tmpDir, 'state.json');
+  const subsFile = path.join(tmpDir, 'subs.json');
+  const { sendNotificationToAll } = require('../src/pushService');
+  const { saveSubscriptions } = require('../src/stateStore');
+  await saveSubscriptions(
+    [{ endpoint: 'https://push.example/retry-sub', keys: { p256dh: 'a', auth: 'b' } }],
+    subsFile
+  );
+
+  let scanMovies = mergeMovieEntries(parseOuterMoviesHtml(SAMPLE_KARUR_HTML));
+  let pushShouldFail = true;
+  const deliveredPayloads = [];
+  const retryPushOpts = {
+    subscriptions: [{ endpoint: 'https://push.example/retry-sub', keys: { p256dh: 'a', auth: 'b' } }],
+    maxRetries: 0,
+    sendNotification: async (_, bodyStr) => {
+      if (pushShouldFail) {
+        const err = new Error('network down');
+        err.code = 'ETIMEDOUT';
+        throw err;
+      }
+      deliveredPayloads.push(JSON.parse(bodyStr));
+    },
+  };
+
+  const appBundle = createApp({
+    stateFile,
+    scanWebsite: async () => ({ ok: true, movies: scanMovies }),
+    pushOptions: retryPushOpts,
+    notifyNewOpening: (ev, opts) => notifyNewOpening(ev, { ...retryPushOpts, ...(opts || {}) }),
+  });
+
+  const server = http.createServer(appBundle.app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // Baseline
+    await fetch(`${baseUrl}/api/check-now`, { method: 'POST' });
+
+    // Connect SSE initially and capture first frame
+    let firstEventId = null;
+    await new Promise((resolve, reject) => {
+      const req = http.get(`${baseUrl}/api/events`, (res) => {
+        res.setEncoding('utf8');
+        res.once('data', () => {
+          firstEventId = '0';
+          req.destroy();
+          resolve();
+        });
+      });
+      req.on('error', reject);
+    });
+    assert.equal(firstEventId, '0');
+
+    // Add new movie while push network is failing -> enqueues failed delivery
+    scanMovies = [
+      ...scanMovies,
+      {
+        id: 'retry-movie',
+        title: 'Retry Movie',
+        theaters: ['Ajantha'],
+        screens: ['Ajantha 4K'],
+        bookingUrl: 'https://karurcinemas.com/movies/retry-movie',
+      },
+    ];
+    await fetch(`${baseUrl}/api/check-now`, { method: 'POST' });
+    await appBundle.awaitPush();
+    assert.equal(deliveredPayloads.length, 0);
+
+    // Network recovers -> flushPendingPushes delivers the missed push!
+    pushShouldFail = false;
+    await appBundle.flushPendingPushes();
+    assert.equal(deliveredPayloads.length, 1);
+    assert.match(deliveredPayloads[0].title, /Retry Movie/);
+
+    // Reconnect SSE with Last-Event-ID: 0 -> replays missed scan-update with Retry Movie
+    const replayed = await new Promise((resolve, reject) => {
+      const chunks = [];
+      const req = http.get(
+        `${baseUrl}/api/events`,
+        { headers: { 'Last-Event-ID': '0' } },
+        (res) => {
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => {
+            chunks.push(chunk);
+            const joined = chunks.join('');
+            if (joined.includes('Retry Movie')) {
+              req.destroy();
+              resolve(joined);
+            }
+          });
+        }
+      );
+      req.on('error', reject);
+    });
+    assert.match(replayed, /Retry Movie/);
+    assert.ok(typeof sendNotificationToAll === 'function');
+  } finally {
+    appBundle.clearTimers();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Frontend turns entire UI to Doctor Doom (including body & title), fires 5 Doomsday alerts at once, and catches up on online recovery', async () => {
+  const publicDir = path.join(__dirname, '..', 'public');
+  const appCode = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
+
+  function createClassList() {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach((c) => set.add(c)),
+      remove: (...cls) => cls.forEach((c) => set.delete(c)),
+      toggle: (c, force) =>
+        force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : force ? set.add(c) : set.delete(c),
+      contains: (c) => set.has(c),
+    };
+  }
+
+  function createElement(tagName) {
+    return {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      className: '',
+      textContent: '',
+      _innerHTML: '',
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(val) {
+        this._innerHTML = String(val || '');
+        if (!this._innerHTML) this.children = [];
+      },
+      dataset: {},
+      attributes: {},
+      children: [],
+      parentNode: null,
+      listeners: {},
+      classList: createClassList(),
+      setAttribute(name, val) {
+        this.attributes[name] = String(val);
+      },
+      appendChild(child) {
+        if (!child) return child;
+        if (child.isFragment) {
+          for (const item of child.children) {
+            item.parentNode = this;
+            this.children.push(item);
+          }
+          child.children = [];
+          return child;
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(fn);
+      },
+      closest() {
+        return null;
+      },
+    };
+  }
+
+  const ids = new Map();
+  for (const id of [
+    'doomsday-banner',
+    'meta-theme-color',
+    'last-checked-text',
+    'live-stream-pill',
+    'live-stream-label',
+    'cards-grid',
+    'empty-state',
+    'count-all',
+    'count-new',
+    'count-soon',
+    'theater-filter-bar',
+    'check-now-btn',
+    'enable-notifications-btn',
+    'toast-bar',
+  ]) {
+    ids.set(id, createElement('div'));
+  }
+
+  const windowListeners = {};
+  const shownNotifications = [];
+  function FakeNotification(title, options) {
+    shownNotifications.push({ title, options });
+  }
+  FakeNotification.permission = 'granted';
+
+  let currentOpenings = [
+    {
+      id: 'nova',
+      title: 'Nova',
+      theaters: ['Amutha'],
+      screens: ['Amutha 4K'],
+      bookingUrl: 'https://karurcinemas.com/movies/nova',
+      isLive: true,
+      isNew: false,
+      isComingSoon: false,
+    },
+  ];
+
+  const docEl = createElement('html');
+  const bodyEl = createElement('body');
+  const storage = new Map();
+  const docObj = {
+    title: 'Karur Cinemas Ticket Tracker',
+    documentElement: docEl,
+    body: bodyEl,
+    getElementById: (id) => ids.get(id) || null,
+    querySelectorAll: () => [],
+    createElement,
+    createDocumentFragment: () => ({
+      isFragment: true,
+      children: [],
+      appendChild(c) {
+        this.children.push(c);
+        return c;
+      },
+    }),
+  };
+
+  const sandbox = {
+    window: {
+      location: { search: '', origin: 'http://localhost:3000' },
+      open: () => {},
+      atob: () => '',
+      Notification: FakeNotification,
+      addEventListener: (type, fn) => {
+        if (!windowListeners[type]) windowListeners[type] = [];
+        windowListeners[type].push(fn);
+      },
+    },
+    Notification: FakeNotification,
+    document: docObj,
+    URL,
+    URLSearchParams,
+    AbortController,
+    Date,
+    Set,
+    Map,
+    Array,
+    Number,
+    String,
+    Boolean,
+    JSON,
+    Math,
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    navigator: {},
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        lastChecked: new Date().toISOString(),
+        doomsdayThemeUntil:
+          currentOpenings.some((o) => o.isDoomsday)
+            ? new Date(Date.now() + 100 * 60 * 60 * 1000).toISOString()
+            : null,
+        openings: currentOpenings,
+      }),
+    }),
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+
+  vm.runInNewContext(appCode, sandbox);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.equal(shownNotifications.length, 0);
+  assert.equal(docEl.classList.contains('theme-doomsday'), false);
+  assert.equal(docObj.title, 'Karur Cinemas Ticket Tracker');
+
+  // Simulate Doomsday opening while user was temporarily offline -> online recovery fires 5 alerts AT ONCE and switches entire UI to Doom!
+  currentOpenings = [
+    ...currentOpenings,
+    {
+      id: 'avengers-doomsday',
+      title: 'Avengers: Doomsday',
+      theaters: ['Thinnappa 1'],
+      screens: ['Thinnappa Screen-1 4K'],
+      bookingUrl: 'https://karurcinemas.com/movies/avengers-doomsday',
+      detectedAt: new Date().toISOString(),
+      isLive: true,
+      isNew: true,
+      isDoomsday: true,
+      newUntil: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+      themeUntil: new Date(Date.now() + 150 * 60 * 60 * 1000).toISOString(),
+      newTheaters: ['Thinnappa 1'],
+    },
+  ];
+
+  for (const fn of windowListeners.online || []) fn();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.equal(docEl.classList.contains('theme-doomsday'), true);
+  assert.equal(bodyEl.classList.contains('theme-doomsday'), true);
+  assert.equal(docObj.title, '🚨 DOOMSDAY LIVE — Karur Cinemas Ticket Tracker');
+  assert.equal(ids.get('doomsday-banner').classList.contains('hidden'), false);
+  assert.equal(shownNotifications.length, 5);
+  assert.match(shownNotifications[0].title, /URGENT \(1\/5\): Avengers: Doomsday/);
+  assert.match(shownNotifications[4].title, /URGENT \(5\/5\): Avengers: Doomsday/);
+});

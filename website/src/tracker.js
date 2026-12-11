@@ -98,6 +98,10 @@ function resolveEffectiveComingSoon(movie, nowMs = Date.now(), prevComingSoon = 
   const earliestShowDateIst = getEarliestShowDateIst(movie);
   const releaseDateStr = toIstDateStr(movie?.releaseDate);
 
+  if (isAvengersDoomsday(movie?.title) && hasOpenTickets && currentTheaters.length > 0) {
+    return false;
+  }
+
   if (rawComingSoon) {
     if (hasOpenTickets && currentTheaters.length > 0) {
       if (earliestShowDateIst && earliestShowDateIst <= todayIst) {
@@ -459,7 +463,8 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
     if (!existing) {
       const bookingUrl = currentBookingForNorm;
       const screenLinks = normalizedMovieLinks;
-      const ticketsLiveForDoomsday = !isComingSoon && doomsday && hasOpenTickets;
+      const ticketsLiveForDoomsday =
+        !isComingSoon && doomsday && (hasOpenTickets || currentTheaters.length > 0);
       const entry = {
         id: key,
         title: movie.title,
@@ -488,6 +493,7 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         theaterPrices: normalizedMoviePrices,
         upcomingShowtimes: normalizedUpcoming,
         isDoomsday: doomsday,
+        isDoomsdayThemeActive: ticketsLiveForDoomsday,
         notifiedTheaters: isComingSoon ? [] : [...currentTheaters],
       };
       openingMap.set(key, entry);
@@ -565,6 +571,7 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
       existing.isNew = false;
       existing.newUntil = null;
       existing.themeUntil = null;
+      existing.isDoomsdayThemeActive = false;
       existing.newTheaters = [];
       existing.notifiedTheaters = [];
     } else {
@@ -584,15 +591,18 @@ function applyScanResults(prevState, scanResult, nowMs = Date.now()) {
         existing.detectedAt = nowIso;
         existing.isNew = true;
         existing.newUntil = new Date(nowMs + durationMs).toISOString();
-        if (doomsday && hasOpenTickets) {
+        if (doomsday && (hasOpenTickets || currentTheaters.length > 0)) {
           existing.themeUntil = new Date(nowMs + DOOMSDAY_THEME_DURATION_MS).toISOString();
+          existing.isDoomsdayThemeActive = true;
+        } else if (!doomsday) {
+          existing.isDoomsdayThemeActive = false;
         }
         existing.newTheaters = mergedNewTheaters;
 
         newNotifications.push({
           movie: { ...existing },
           addedTheaters,
-          isDoomsday: doomsday && hasOpenTickets,
+          isDoomsday: doomsday && (hasOpenTickets || currentTheaters.length > 0),
           isComingSoon: false,
           eventType: 'tickets-open',
           releaseDate: existing.releaseDate,

@@ -2,6 +2,7 @@ const cheerio = require('cheerio');
 const {
   WEBSITE_URL,
   BROWSER_HEADERS,
+  isAvengersDoomsday,
   extractTheaterNames,
   inferTheaterFromPosterUrl,
   normalizeMovieKey,
@@ -173,10 +174,10 @@ function buildShowPricingSignature(show) {
   return JSON.stringify([entries, statusEntries]);
 }
 
-async function fetchShowtimeSeatPricing(show, effectiveApiBase, fetchImpl, signal) {
+async function fetchShowtimeSeatPricing(show, effectiveApiBase, fetchImpl, signal, seatTimeoutMs = 5000) {
   if (!show || !show.id || show.is_active === false) return null;
   const seatsUrl = `${effectiveApiBase}/showtimes/${encodeURIComponent(show.id)}/seats`;
-  const res = await fetchJsonWithRetry(seatsUrl, fetchImpl, signal, 0);
+  const res = await fetchJsonWithRetry(seatsUrl, fetchImpl, signal, 0, seatTimeoutMs, 150);
   if (!res.ok || !res.data || typeof res.data !== 'object') return null;
 
   const data = res.data;
@@ -505,19 +506,104 @@ function parseOuterMoviesHtml(html) {
   return rawItems;
 }
 
-async function fetchJsonWithRetry(url, fetchImpl, signal, retries = 1) {
+function createAttemptSignal(outerSignal, timeoutMs) {
+  if (!timeoutMs || timeoutMs <= 0) {
+    return { signal: outerSignal, timedOut: () => false, cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  let didTimeout = false;
+  const onOuterAbort = () => controller.abort();
+  if (outerSignal) {
+    if (outerSignal.aborted) {
+      controller.abort();
+    } else {
+      outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => {
+    didTimeout = true;
+    controller.abort();
+  }, timeoutMs);
+  if (typeof timer.unref === 'function') timer.unref();
+  return {
+    signal: controller.signal,
+    timedOut: () => didTimeout,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (outerSignal) {
+        outerSignal.removeEventListener('abort', onOuterAbort);
+      }
+    },
+  };
+}
+
+function isRetryableStatus(status) {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+async function fetchTextWithRetry(
+  url,
+  fetchImpl,
+  outerSignal,
+  retries = 2,
+  requestTimeoutMs = 10000,
+  retryDelayMs = 250
+) {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const attemptControl = createAttemptSignal(outerSignal, requestTimeoutMs);
+    try {
+      const res = await fetchImpl(url, {
+        method: 'GET',
+        headers: BROWSER_HEADERS,
+        redirect: 'follow',
+        signal: attemptControl.signal,
+      });
+
+      if (!res.ok) {
+        if (attempt < retries && isRetryableStatus(res.status) && !outerSignal?.aborted) {
+          attemptControl.cleanup();
+          await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
+          continue;
+        }
+        return { ok: false, status: res.status, error: `HTTP ${res.status}` };
+      }
+
+      const html = await res.text();
+      return { ok: true, status: res.status, html };
+    } catch (err) {
+      const msg = attemptControl.timedOut() ? 'Request timeout' : err?.message || 'Fetch failed';
+      if (outerSignal?.aborted || attempt >= retries) {
+        return { ok: false, status: 0, error: msg };
+      }
+      await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
+    } finally {
+      attemptControl.cleanup();
+    }
+  }
+  return { ok: false, status: 0, error: 'Fetch failed' };
+}
+
+async function fetchJsonWithRetry(
+  url,
+  fetchImpl,
+  outerSignal,
+  retries = 2,
+  requestTimeoutMs = 9000,
+  retryDelayMs = 250
+) {
   const apiHeaders = {
     ...BROWSER_HEADERS,
     Accept: 'application/json, text/plain, */*',
   };
 
   for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const attemptControl = createAttemptSignal(outerSignal, requestTimeoutMs);
     try {
       const res = await fetchImpl(url, {
         method: 'GET',
         headers: apiHeaders,
         redirect: 'follow',
-        signal,
+        signal: attemptControl.signal,
       });
 
       if (res.status === 404) {
@@ -525,8 +611,9 @@ async function fetchJsonWithRetry(url, fetchImpl, signal, retries = 1) {
       }
 
       if (!res.ok) {
-        if (attempt < retries && res.status >= 500 && !signal?.aborted) {
-          await new Promise((r) => setTimeout(r, 250));
+        if (attempt < retries && isRetryableStatus(res.status) && !outerSignal?.aborted) {
+          attemptControl.cleanup();
+          await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
           continue;
         }
         return { ok: false, status: res.status, error: `HTTP ${res.status}` };
@@ -542,10 +629,15 @@ async function fetchJsonWithRetry(url, fetchImpl, signal, retries = 1) {
 
       return { ok: true, status: res.status, data };
     } catch (err) {
-      if (signal?.aborted || attempt >= retries) {
-        return { ok: false, status: 0, error: err?.message || 'API request failed' };
+      const msg = attemptControl.timedOut()
+        ? 'API request timeout'
+        : err?.message || 'API request failed';
+      if (outerSignal?.aborted || attempt >= retries) {
+        return { ok: false, status: 0, error: msg };
       }
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
+    } finally {
+      attemptControl.cleanup();
     }
   }
   return { ok: false, status: 0, error: 'API request failed' };
@@ -563,9 +655,20 @@ async function scanNewNuxtWebsite({ html, $, fetchImpl, ocrRunner, signal, fetch
   const effectiveApiBase = apiBase || DEFAULT_NUXT_API_BASE;
   const effectiveImageBase = imageBase || DEFAULT_NUXT_IMAGE_BASE;
 
+  const requestTimeoutMs = options.requestTimeoutMs || 9000;
+  const retryDelayMs = options.retryDelayMs ?? 250;
+  const apiRetries = options.apiRetries ?? 2;
+
   const moviesUrl = `${effectiveApiBase}/movies`;
   console.log('[SCANNER NUXT]', new Date().toISOString(), 'Fetching movies API:', moviesUrl);
-  const moviesRes = await fetchJsonWithRetry(moviesUrl, fetchImpl, signal, 1);
+  const moviesRes = await fetchJsonWithRetry(
+    moviesUrl,
+    fetchImpl,
+    signal,
+    apiRetries,
+    requestTimeoutMs,
+    retryDelayMs
+  );
 
   if (!moviesRes.ok || !moviesRes.data || typeof moviesRes.data !== 'object') {
     console.warn('[SCANNER ERROR]', new Date().toISOString(), 'Failed to fetch Nuxt movies API:', moviesRes.error);
@@ -618,12 +721,21 @@ async function scanNewNuxtWebsite({ html, $, fetchImpl, ocrRunner, signal, fetch
 
       const shouldFetchShowtimes =
         Boolean(slug) &&
-        (inNowShowing || (movie.online_enabled !== false && Boolean(movie.next_show_at || movie.on_date)));
+        (inNowShowing ||
+          (movie.online_enabled !== false &&
+            (Boolean(movie.next_show_at || movie.on_date) || isAvengersDoomsday(movie.title))));
 
       let rawShows = [];
       if (shouldFetchShowtimes) {
         const showtimesUrl = `${effectiveApiBase}/movies/${encodeURIComponent(slug)}/showtimes`;
-        const stRes = await fetchJsonWithRetry(showtimesUrl, fetchImpl, signal, 1);
+        const stRes = await fetchJsonWithRetry(
+          showtimesUrl,
+          fetchImpl,
+          signal,
+          apiRetries,
+          requestTimeoutMs,
+          retryDelayMs
+        );
         if (!stRes.ok && !stRes.notFound) {
           showtimesError = showtimesError || `Showtimes API error (${stRes.error}) for ${slug}`;
           return null;
@@ -680,7 +792,8 @@ async function scanNewNuxtWebsite({ html, $, fetchImpl, ocrRunner, signal, fetch
             probeShow,
             effectiveApiBase,
             fetchImpl,
-            signal
+            signal,
+            options.seatTimeoutMs || 5000
           );
           if (seatInfo) {
             seatPricingBySig.set(sig, seatInfo);
@@ -967,24 +1080,27 @@ async function scanWebsite(options = {}) {
   const fetchedAt = new Date().toISOString();
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 20000);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 30000);
+  if (typeof timeout.unref === 'function') timeout.unref();
 
   console.log('[SCANNER]', fetchedAt, 'Fetching outer page:', WEBSITE_URL);
 
   try {
-    const res = await fetchImpl(WEBSITE_URL, {
-      method: 'GET',
-      headers: BROWSER_HEADERS,
-      redirect: 'follow',
-      signal: controller.signal,
-    });
+    const outerRes = await fetchTextWithRetry(
+      WEBSITE_URL,
+      fetchImpl,
+      controller.signal,
+      options.outerRetries ?? 2,
+      options.requestTimeoutMs || 10000,
+      options.retryDelayMs ?? 250
+    );
 
-    if (!res.ok) {
-      console.warn('[SCANNER ERROR]', new Date().toISOString(), `HTTP ${res.status} from ${WEBSITE_URL}`);
-      return { ok: false, error: `HTTP ${res.status}`, movies: [], fetchedAt };
+    if (!outerRes.ok) {
+      console.warn('[SCANNER ERROR]', new Date().toISOString(), `${outerRes.error} from ${WEBSITE_URL}`);
+      return { ok: false, error: outerRes.error || 'Outer fetch failed', movies: [], fetchedAt };
     }
 
-    const html = await res.text();
+    const html = outerRes.html;
     if (!html || html.length < 200) {
       console.warn('[SCANNER ERROR]', new Date().toISOString(), 'Empty outer HTML response');
       return { ok: false, error: 'Empty outer HTML response', movies: [], fetchedAt };

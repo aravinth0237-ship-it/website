@@ -116,7 +116,48 @@ html.theme-doomsday body {
 }
 
 html.theme-doomsday .topbar {
-  background: rgba(26, 48, 28, 0.9);
+  background: linear-gradient(135deg, rgba(20, 42, 22, 0.94) 0%, rgba(12, 27, 14, 0.96) 100%);
+  border-color: rgba(212, 162, 78, 0.48);
+  box-shadow: 0 14px 36px rgba(3, 10, 4, 0.65), 0 0 24px rgba(29, 118, 28, 0.42);
+}
+
+html.theme-doomsday .brand-badge {
+  background: linear-gradient(135deg, #134e15 0%, #1d761c 52%, #b07d37 100%);
+  border: 1px solid rgba(212, 162, 78, 0.72);
+  box-shadow: 0 0 18px rgba(29, 118, 28, 0.72), 0 0 10px rgba(212, 162, 78, 0.35);
+}
+
+html.theme-doomsday .brand-title {
+  color: #f3f9f1;
+  text-shadow: 0 0 18px rgba(29, 118, 28, 0.55);
+}
+
+html.theme-doomsday .live-stream-pill {
+  background: rgba(10, 24, 11, 0.85);
+  border-color: rgba(176, 125, 55, 0.45);
+  color: #cfe0ca;
+}
+
+html.theme-doomsday .live-stream-pill.is-connected {
+  background: rgba(14, 56, 18, 0.85);
+  border-color: rgba(134, 239, 172, 0.55);
+  color: #86efac;
+}
+
+html.theme-doomsday .btn-primary {
+  background: linear-gradient(135deg, #1d761c 0%, #155715 100%);
+  border: 1px solid rgba(212, 162, 78, 0.65);
+  box-shadow: 0 6px 18px rgba(29, 118, 28, 0.48);
+}
+
+html.theme-doomsday .btn-secondary {
+  background: rgba(13, 31, 15, 0.9);
+  border-color: rgba(113, 150, 106, 0.55);
+  color: #eef5ec;
+}
+
+html.theme-doomsday .btn-secondary:hover:not(:disabled) {
+  border-color: rgba(212, 162, 78, 0.75);
 }
 
 .brand-group {
@@ -327,6 +368,22 @@ html.theme-doomsday .topbar {
   box-shadow: 0 2px 10px rgba(245, 185, 66, 0.14);
 }
 
+html.theme-doomsday .theater-filter-btn {
+  background: rgba(14, 34, 16, 0.88);
+  border-color: rgba(113, 150, 106, 0.45);
+  color: #c5d4be;
+}
+
+html.theme-doomsday .theater-filter-btn:hover {
+  color: #f4faf2;
+  border-color: rgba(212, 162, 78, 0.68);
+}
+
+html.theme-doomsday .theater-filter-btn.has-new:not(.active) {
+  border-color: rgba(212, 162, 78, 0.72);
+  color: #f6d58e;
+}
+
 html.theme-doomsday .theater-filter-btn.is-pinned {
   background: rgba(176, 125, 55, 0.24);
   border-color: rgba(212, 162, 78, 0.72);
@@ -446,6 +503,37 @@ html.theme-doomsday .theater-filter-btn.is-pinned.active {
   color: #e9d5ff;
 }
 
+html.theme-doomsday .tab-btn {
+  background: rgba(18, 38, 20, 0.9);
+  border-color: rgba(113, 150, 106, 0.45);
+}
+
+html.theme-doomsday .tab-btn:hover {
+  background: rgba(26, 54, 29, 0.95);
+  border-color: rgba(212, 162, 78, 0.55);
+}
+
+html.theme-doomsday .tab-btn.active {
+  background: linear-gradient(135deg, #1d761c 0%, #145314 100%);
+  border-color: rgba(212, 162, 78, 0.7);
+  box-shadow: 0 6px 20px rgba(29, 118, 28, 0.58);
+}
+
+html.theme-doomsday .tab-btn.tab-has-soon:not(.active) {
+  border-color: rgba(212, 162, 78, 0.55);
+}
+
+html.theme-doomsday .tab-btn.tab-has-soon:not(.active) .tab-count {
+  background: rgba(176, 125, 55, 0.3);
+  color: #fde68a;
+}
+
+html.theme-doomsday .toast-bar {
+  background: linear-gradient(135deg, rgba(18, 44, 20, 0.96) 0%, rgba(12, 28, 14, 0.98) 100%);
+  border-color: rgba(212, 162, 78, 0.78);
+  box-shadow: 0 10px 26px rgba(5, 12, 6, 0.55);
+}
+
 .tab-count {
   display: inline-flex;
   align-items: center;
@@ -495,6 +583,42 @@ html.theme-doomsday .theater-filter-btn.is-pinned.active {
 .movie-card.card-doomsday {
   border: 2px solid #b07d37;
   box-shadow: 0 0 24px rgba(29, 118, 28, 0.48);
+}
+
+html.theme-doomsday .movie-card {
+  background: linear-gradient(180deg, rgba(25, 48, 27, 0.96) 0%, rgba(15, 31, 17, 0.98) 100%);
+  border-color: rgba(113, 150, 106, 0.52);
+}
+
+html.theme-doomsday .movie-card.card-doomsday {
+  border: 2px solid #d4a24e;
+  box-shadow: 0 0 30px rgba(29, 118, 28, 0.72), 0 0 14px rgba(212, 162, 78, 0.4);
+}
+
+html.theme-doomsday .poster-wrap {
+  background: #081209;
+}
+
+html.theme-doomsday .badge-archive {
+  background: rgba(12, 26, 14, 0.88);
+  border-color: rgba(113, 150, 106, 0.45);
+}
+
+html.theme-doomsday .badge-soon {
+  background: rgba(22, 65, 24, 0.92);
+  color: #fef08a;
+  border-color: rgba(212, 162, 78, 0.65);
+}
+
+html.theme-doomsday .screen-btn.screen-btn-closed {
+  background: rgba(10, 22, 11, 0.72);
+  border-color: rgba(113, 150, 106, 0.25);
+}
+
+html.theme-doomsday .empty-state {
+  background: rgba(18, 38, 20, 0.9);
+  border-color: rgba(212, 162, 78, 0.48);
+  color: #d6e4d0;
 }
 
 .poster-wrap {

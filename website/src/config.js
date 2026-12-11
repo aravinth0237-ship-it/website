@@ -43,7 +43,11 @@ const BROWSER_HEADERS = {
  */
 function isAvengersDoomsday(title) {
   const value = String(title || '');
-  return /\bavengers\b/i.test(value) && /\bdoomsday\b/i.test(value);
+  return (
+    (/\bavengers\b/i.test(value) && /\bdooms\s*day\b/i.test(value)) ||
+    /avengers[\s:_-]*dooms[\s_-]*day/i.test(value) ||
+    /\bdoomsday\b/i.test(value)
+  );
 }
 
 /**

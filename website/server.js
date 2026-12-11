@@ -14,6 +14,7 @@ const {
   getPublicKey,
   addSubscription,
   removeSubscription,
+  sendNotificationToAll,
   notifyNewOpening,
   sendTestAlert,
 } = require('./src/pushService');
@@ -45,7 +46,19 @@ function createApp(options = {}) {
     }
   }
   const sseClients = new Set();
+  const sseHistory = [];
+  const SSE_HISTORY_MAX_AGE_MS = 30 * 60 * 1000;
+  const SSE_HISTORY_MAX_ITEMS = 25;
+  let nextSseEventId = 1;
   let sseHeartbeatTimer = null;
+  let retryScanTimer = null;
+  let consecutiveScanFailures = 0;
+  let pushRetryTimer = null;
+  let flushingPushRetries = false;
+  const pendingPushQueue = [];
+  const PUSH_RETRY_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+  const PUSH_RETRY_MAX_ATTEMPTS = 12;
+  let destroyed = false;
 
   initPushService();
 
@@ -63,7 +76,7 @@ function createApp(options = {}) {
     }
   }
 
-  const scanIntervalMs = Number(options.scanIntervalMs || process.env.SCAN_INTERVAL_MS || 120000);
+  const scanIntervalMs = Number(options.scanIntervalMs || process.env.SCAN_INTERVAL_MS || 60000);
 
   function buildStatusPayload(nowMs = nowFn()) {
     const prevOpenings = state.openings || [];
@@ -96,33 +109,52 @@ function createApp(options = {}) {
   }
 
   function ensureSseHeartbeat() {
-    if (sseHeartbeatTimer || sseClients.size === 0) return;
+    if (sseHeartbeatTimer || sseClients.size === 0 || destroyed) return;
     sseHeartbeatTimer = setInterval(() => {
-      if (sseClients.size === 0) {
+      if (sseClients.size === 0 || destroyed) {
         stopSseHeartbeatIfIdle();
         return;
       }
+      const pingFrame = `: ping\n\nevent: ping\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`;
       for (const clientRes of Array.from(sseClients)) {
         try {
           if (clientRes.writableEnded || clientRes.destroyed) {
             sseClients.delete(clientRes);
             continue;
           }
-          clientRes.write(': ping\n\n');
+          clientRes.write(pingFrame);
         } catch {
           sseClients.delete(clientRes);
         }
       }
       stopSseHeartbeatIfIdle();
-    }, 25000);
+    }, 20000);
     if (typeof sseHeartbeatTimer.unref === 'function') {
       sseHeartbeatTimer.unref();
     }
   }
 
+  function recordSseHistory(id, eventName, data) {
+    const isReleaseEvent =
+      eventName === 'local-notification-fallback' ||
+      (eventName === 'scan-update' && Number(data?.newAdded || 0) > 0);
+    if (!isReleaseEvent) return;
+    const now = Date.now();
+    sseHistory.push({ id, eventName, data, createdAtMs: now });
+    while (
+      sseHistory.length > SSE_HISTORY_MAX_ITEMS ||
+      (sseHistory[0] && now - sseHistory[0].createdAtMs > SSE_HISTORY_MAX_AGE_MS)
+    ) {
+      sseHistory.shift();
+    }
+  }
+
   function broadcastSse(eventName, data) {
+    const id = nextSseEventId;
+    nextSseEventId += 1;
+    recordSseHistory(id, eventName, data);
     if (sseClients.size === 0) return;
-    const frame = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+    const frame = `id: ${id}\nevent: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const clientRes of Array.from(sseClients)) {
       try {
         if (clientRes.writableEnded || clientRes.destroyed) {
@@ -137,6 +169,115 @@ function createApp(options = {}) {
     stopSseHeartbeatIfIdle();
   }
 
+  function clearRetryScanTimer() {
+    if (retryScanTimer) {
+      clearTimeout(retryScanTimer);
+      retryScanTimer = null;
+    }
+  }
+
+  function scheduleRetryScan() {
+    if (destroyed || options.disableAutoRetry || retryScanTimer) return;
+    const baseDelay = Math.min(
+      10000 * 2 ** Math.min(Math.max(0, consecutiveScanFailures - 1), 2),
+      Math.max(5000, Math.floor(scanIntervalMs / 2))
+    );
+    const delayMs = Math.max(2500, baseDelay);
+    retryScanTimer = setTimeout(() => {
+      retryScanTimer = null;
+      if (destroyed) return;
+      performScan('retry').catch((err) =>
+        console.error('[SCAN RETRY ERROR]', new Date().toISOString(), err?.message || err)
+      );
+    }, delayMs);
+    if (typeof retryScanTimer.unref === 'function') {
+      retryScanTimer.unref();
+    }
+  }
+
+  function schedulePushRetryFlush(delayMs = 8000) {
+    if (destroyed || pushRetryTimer || pendingPushQueue.length === 0) return;
+    pushRetryTimer = setTimeout(() => {
+      pushRetryTimer = null;
+      if (destroyed) return;
+      flushPendingPushes().catch(() => {});
+    }, delayMs);
+    if (typeof pushRetryTimer.unref === 'function') {
+      pushRetryTimer.unref();
+    }
+  }
+
+  function enqueueFailedPushDeliveries(deliveries) {
+    if (!Array.isArray(deliveries) || deliveries.length === 0 || destroyed) return;
+    const now = Date.now();
+    for (const item of deliveries) {
+      if (!item || !item.subscription?.endpoint || !item.payload) continue;
+      const key = `${item.subscription.endpoint}::${item.payload.tag || ''}`;
+      if (pendingPushQueue.some((q) => q.key === key)) continue;
+      pendingPushQueue.push({
+        key,
+        subscription: item.subscription,
+        payload: item.payload,
+        enqueuedAt: now,
+        attempts: 0,
+      });
+    }
+    while (pendingPushQueue.length > 200) {
+      pendingPushQueue.shift();
+    }
+    if (pendingPushQueue.length > 0) {
+      schedulePushRetryFlush(8000);
+    }
+  }
+
+  async function flushPendingPushes() {
+    if (destroyed || flushingPushRetries || pendingPushQueue.length === 0) return;
+    flushingPushRetries = true;
+    try {
+      const now = Date.now();
+      const batch = pendingPushQueue.splice(0, pendingPushQueue.length);
+      const stillPending = [];
+      let maxAttempt = 0;
+
+      for (const entry of batch) {
+        if (now - entry.enqueuedAt > PUSH_RETRY_MAX_AGE_MS || entry.attempts >= PUSH_RETRY_MAX_ATTEMPTS) {
+          continue;
+        }
+        try {
+          const res = await sendNotificationToAll(entry.payload, {
+            ...(options.pushOptions || {}),
+            subscriptions: [entry.subscription],
+            maxRetries: 0,
+          });
+          if (res.sent > 0) {
+            continue;
+          }
+          if (Array.isArray(res.failedDeliveries) && res.failedDeliveries.length > 0) {
+            const nextAttempts = entry.attempts + 1;
+            maxAttempt = Math.max(maxAttempt, nextAttempts);
+            if (nextAttempts < PUSH_RETRY_MAX_ATTEMPTS) {
+              stillPending.push({ ...entry, attempts: nextAttempts });
+            }
+          }
+        } catch {
+          const nextAttempts = entry.attempts + 1;
+          maxAttempt = Math.max(maxAttempt, nextAttempts);
+          if (nextAttempts < PUSH_RETRY_MAX_ATTEMPTS) {
+            stillPending.push({ ...entry, attempts: nextAttempts });
+          }
+        }
+      }
+
+      if (stillPending.length > 0 && !destroyed) {
+        pendingPushQueue.unshift(...stillPending);
+        const backoff = Math.min(8000 * 2 ** Math.min(maxAttempt, 3), 60000);
+        schedulePushRetryFlush(backoff);
+      }
+    } finally {
+      flushingPushRetries = false;
+    }
+  }
+
   async function performScan(trigger = 'background') {
     if (activeScanPromise) {
       console.log('[SCAN]', new Date().toISOString(), 'Scan already in progress, reusing active run', { trigger });
@@ -145,9 +286,27 @@ function createApp(options = {}) {
 
     activeScanPromise = (async () => {
       console.log('[SCAN]', new Date().toISOString(), 'Checking Karur Cinemas website...', { trigger });
-      const scanResult = await runWebsiteScan(options.scannerOptions);
+      let scanResult;
+      try {
+        scanResult = await runWebsiteScan(options.scannerOptions);
+      } catch (err) {
+        scanResult = { ok: false, error: err?.message || 'Website scan threw error', movies: [] };
+      }
+
       if (!scanResult?.ok) {
         console.warn('[SCAN WARN]', new Date().toISOString(), scanResult?.error || 'Website scan returned non-ok status');
+        consecutiveScanFailures += 1;
+        if (trigger !== 'check-now' || options.enableCheckNowRetry) {
+          scheduleRetryScan();
+        }
+      } else {
+        consecutiveScanFailures = 0;
+        clearRetryScanTimer();
+        if (pendingPushQueue.length > 0) {
+          setImmediate(() => {
+            flushPendingPushes().catch(() => {});
+          });
+        }
       }
 
       const scanNowMs = nowFn();
@@ -213,12 +372,19 @@ function createApp(options = {}) {
           )
         ).then((settled) => {
           let totalSent = 0;
+          const retryItems = [];
           for (const entry of settled) {
             if (entry.status !== 'fulfilled' || !entry.value) continue;
             const results = Array.isArray(entry.value.results) ? entry.value.results : [];
             for (const r of results) {
               totalSent += Number(r?.sent || 0);
+              if (Array.isArray(r?.failedDeliveries) && r.failedDeliveries.length > 0) {
+                retryItems.push(...r.failedDeliveries);
+              }
             }
+          }
+          if (retryItems.length > 0) {
+            enqueueFailedPushDeliveries(retryItems);
           }
           if (totalSent === 0) {
             broadcastSse('local-notification-fallback', { newReleases });
@@ -283,6 +449,17 @@ function createApp(options = {}) {
           newReleases: [],
         })}\n\n`
       );
+
+      const rawLastId = req.headers['last-event-id'] || req.query?.lastEventId;
+      const parsedLastId = rawLastId !== undefined ? Number(rawLastId) : NaN;
+      if (Number.isFinite(parsedLastId) && parsedLastId >= 0) {
+        const now = Date.now();
+        for (const item of sseHistory) {
+          if (item.id > parsedLastId && now - item.createdAtMs <= SSE_HISTORY_MAX_AGE_MS) {
+            res.write(`id: ${item.id}\nevent: ${item.eventName}\ndata: ${JSON.stringify(item.data)}\n\n`);
+          }
+        }
+      }
     } catch {
       // ignore initial write error
     }
@@ -384,6 +561,13 @@ function createApp(options = {}) {
   });
 
   function clearTimers() {
+    destroyed = true;
+    clearRetryScanTimer();
+    if (pushRetryTimer) {
+      clearTimeout(pushRetryTimer);
+      pushRetryTimer = null;
+    }
+    pendingPushQueue.length = 0;
     if (sseHeartbeatTimer) {
       clearInterval(sseHeartbeatTimer);
       sseHeartbeatTimer = null;
@@ -401,6 +585,7 @@ function createApp(options = {}) {
   return {
     app,
     performScan,
+    flushPendingPushes,
     getState: () => state,
     clearTimers,
     awaitPush: () => activePushPromise,
@@ -409,7 +594,7 @@ function createApp(options = {}) {
 
 if (require.main === module) {
   const PORT = Number(process.env.PORT) || 3000;
-  const SCAN_INTERVAL_MS = Number(process.env.SCAN_INTERVAL_MS) || 120000;
+  const SCAN_INTERVAL_MS = Number(process.env.SCAN_INTERVAL_MS) || 60000;
   const { app, performScan, clearTimers } = createApp();
 
   const server = app.listen(PORT, () => {

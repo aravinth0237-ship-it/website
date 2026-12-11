@@ -9,9 +9,20 @@ const { resolveNotificationUrl } = require('./config');
 
 let initialized = false;
 let cachedPublicKey = '';
+let batchSequence = 0;
+
+function nextBatchId() {
+  batchSequence = (batchSequence + 1) % 1000000;
+  return `${Date.now()}-${batchSequence}`;
+}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isPermanentPushError(err) {
+  const status = Number(err?.statusCode);
+  return status === 400 || status === 401 || status === 403 || status === 404 || status === 410 || status === 413;
 }
 
 function initPushService() {
@@ -68,24 +79,47 @@ async function sendNotificationToAll(payload, options = {}) {
   const sender = options.sendNotification || webPush.sendNotification.bind(webPush);
   const subscriptions = options.subscriptions || loadSubscriptionsSync();
   if (subscriptions.length === 0) {
-    return { sent: 0, failed: 0, total: 0 };
+    return { sent: 0, failed: 0, total: 0, failedDeliveries: [] };
   }
 
   const bodyString = JSON.stringify(payload);
+  const pushOptions = {
+    TTL: options.TTL ?? (payload?.urgent ? 86400 : 43200),
+    urgency: options.urgency || 'high',
+    timeout: options.timeoutMs ?? 10000,
+  };
+  const maxRetries = Math.max(0, Number(options.maxRetries ?? 2));
+  const retryDelayMs = Math.max(0, Number(options.retryDelayMs ?? 350));
+
   const expiredEndpoints = new Set();
+  const failedDeliveries = [];
   let sent = 0;
   let failed = 0;
 
   await Promise.all(
     subscriptions.map(async (sub) => {
-      try {
-        await sender(sub, bodyString);
-        sent += 1;
-      } catch (err) {
-        failed += 1;
-        if (err && (err.statusCode === 404 || err.statusCode === 410)) {
-          expiredEndpoints.add(sub.endpoint);
+      let lastErr = null;
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        try {
+          await sender(sub, bodyString, pushOptions);
+          sent += 1;
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (isPermanentPushError(err) || attempt >= maxRetries) {
+            break;
+          }
+          if (retryDelayMs > 0) {
+            await sleep(retryDelayMs * (attempt + 1));
+          }
         }
+      }
+
+      failed += 1;
+      if (lastErr && (lastErr.statusCode === 404 || lastErr.statusCode === 410)) {
+        expiredEndpoints.add(sub.endpoint);
+      } else if (!isPermanentPushError(lastErr)) {
+        failedDeliveries.push({ subscription: sub, payload });
       }
     })
   );
@@ -95,7 +129,7 @@ async function sendNotificationToAll(payload, options = {}) {
     await saveSubscriptions(remaining);
   }
 
-  return { sent, failed, total: subscriptions.length };
+  return { sent, failed, total: subscriptions.length, failedDeliveries };
 }
 
 function formatReleaseDateLabel(rawDate) {
@@ -117,7 +151,7 @@ function formatReleaseDateLabel(rawDate) {
 
 /**
  * Triggers Web Push notifications ONLY when a brand-new running opening enters New Updates:
- * - Avengers: Doomsday (tickets open) -> 5 separate urgent push notifications, 2 seconds apart.
+ * - Avengers: Doomsday (tickets open) -> 5 separate urgent push notifications at once (or custom delayMs).
  * - Coming Soon notifications (if triggered) -> 1 clean Coming Soon push notification opening ?tab=soon.
  * - Normal new openings -> 1 clean push notification opening ?tab=new inside the tracker website.
  */
@@ -129,13 +163,13 @@ async function notifyNewOpening(
     addedTheaters && addedTheaters.length > 0 ? addedTheaters : movie.theaters || [];
   const theaterText = theatersList.length > 0 ? theatersList.join(', ') : 'Karur Cinemas';
   const bookingUrl = resolveNotificationUrl(movie, addedTheaters);
-  const batchId = Date.now();
+  const batchId = nextBatchId();
 
   if (isDoomsday) {
-    const delayMs = options.doomsdayDelayMs ?? 2000;
-    const results = [];
+    const delayMs = options.doomsdayDelayMs ?? 0;
+    const payloads = [];
     for (let i = 1; i <= 5; i += 1) {
-      const payload = {
+      payloads.push({
         title: `🚨 URGENT (${i}/5): ${movie.title} — Bookings LIVE!`,
         body: `${movie.title} open at ${theaterText} in Karur! Tap to view in New Updates.`,
         icon: '/icons/icon-192.png',
@@ -148,9 +182,20 @@ async function notifyNewOpening(
         movieId: movie?.id || '',
         bookingUrl,
         url: '/?tab=new',
-      };
-      results.push(await sendNotificationToAll(payload, options));
-      if (i < 5 && delayMs > 0) {
+      });
+    }
+
+    if (delayMs <= 0) {
+      const results = await Promise.all(
+        payloads.map((payload) => sendNotificationToAll(payload, options))
+      );
+      return { count: 5, results };
+    }
+
+    const results = [];
+    for (let i = 0; i < payloads.length; i += 1) {
+      results.push(await sendNotificationToAll(payloads[i], options));
+      if (i < payloads.length - 1) {
         await sleep(delayMs);
       }
     }

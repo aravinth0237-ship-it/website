@@ -1,4 +1,4 @@
-const CACHE_NAME = 'karur-cinemas-tracker-v21';
+const CACHE_NAME = 'karur-cinemas-tracker-v22';
 const APP_SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.json', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -91,20 +91,46 @@ self.addEventListener('push', (event) => {
   const target = resolveSafeAppTarget(payload.url, payload.tab);
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: payload.icon || '/icons/icon-192.png',
-      badge: payload.badge || '/icons/icon-192.png',
-      tag: payload.tag || `kc-${Date.now()}`,
-      renotify: Boolean(payload.renotify),
-      requireInteraction: Boolean(payload.requireInteraction),
-      vibrate: payload.urgent ? [250, 100, 250, 100, 350] : [150, 80, 150],
-      data: {
-        url: target.url,
-        tab: target.tab,
-        movieId: payload.movieId || '',
-      },
-    })
+    Promise.all([
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: payload.icon || '/icons/icon-192.png',
+        badge: payload.badge || '/icons/icon-192.png',
+        tag: payload.tag || `kc-${Date.now()}`,
+        renotify: Boolean(payload.renotify),
+        requireInteraction: Boolean(payload.requireInteraction),
+        vibrate: payload.urgent ? [250, 100, 250, 100, 350] : [150, 80, 150],
+        data: {
+          url: target.url,
+          tab: target.tab,
+          movieId: payload.movieId || '',
+        },
+      }),
+      self.clients && typeof self.clients.matchAll === 'function'
+        ? self.clients
+            .matchAll({ type: 'window', includeUncontrolled: true })
+            .then((clients) => {
+              for (const client of clients) {
+                try {
+                  if (
+                    new URL(client.url).origin === self.location.origin &&
+                    typeof client.postMessage === 'function'
+                  ) {
+                    client.postMessage({
+                      type: 'PUSH_RECEIVED',
+                      tab: target.tab,
+                      movieId: payload.movieId || '',
+                      urgent: Boolean(payload.urgent),
+                    });
+                  }
+                } catch {
+                  // ignore malformed client URL
+                }
+              }
+            })
+            .catch(() => {})
+        : Promise.resolve(),
+    ])
   );
 });
 
